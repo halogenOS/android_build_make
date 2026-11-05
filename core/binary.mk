@@ -212,6 +212,9 @@ ifneq ($(LOCAL_SDK_VERSION),)
   # The compiles depend on the NDK header map and the headers listed in it. The
   # links depend on the stubs they link.
   my_additional_dependencies += $(NDK_SYSROOT_COMPILE_DEPS)
+  # clang-tidy runs in the compile rules and ignores -ivfsoverlay. It reads the
+  # header map only through a flag of its own.
+  my_tidy_flags += $(NDK_SYSROOT_TIDY_FLAGS)
 
   my_min_sdk_version := $(MIN_SUPPORTED_SDK_VERSION)
 
