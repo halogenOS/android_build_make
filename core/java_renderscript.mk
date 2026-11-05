@@ -140,10 +140,12 @@ $(rs_compatibility_jni_libs): $(RS_PREBUILT_CLCORE) \
 $(rs_compatibility_jni_libs): $(BCC_COMPAT)
 $(rs_compatibility_jni_libs): PRIVATE_CXX := $(CXX_WRAPPER) $(CLANG_CXX)
 $(rs_compatibility_jni_libs): PRIVATE_CXX_LINK := $(CLANG_CXX)
-$(rs_compatibility_jni_libs): PRIVATE_SDK_VERSION := $(my_min_sdk_version)
+# The link is for the first architecture, see transform-bc-to-so.
+rs_ndk_stubs := $(call ndk-stub-libraries,libm libc,$(my_min_sdk_version),)
+$(rs_compatibility_jni_libs): PRIVATE_NDK_STUBS := $(rs_ndk_stubs)
 $(rs_compatibility_jni_libs): $(renderscript_intermediate)/librs.%.so: \
     $(renderscript_intermediate.bc_folder)%.bc \
-    $(SOONG_OUT_DIR)/ndk.timestamp
+    $(rs_ndk_stubs)
 	$(transform-bc-to-so)
 
 endif

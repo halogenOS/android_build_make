@@ -200,8 +200,6 @@ my_allow_undefined_symbols := true
 endif
 endif
 
-my_ndk_sysroot :=
-my_ndk_sysroot_lib :=
 my_api_level := 10000
 
 my_arch := $(TARGET_$(LOCAL_2ND_ARCH_VAR_PREFIX)ARCH)
@@ -211,8 +209,9 @@ ifneq ($(LOCAL_SDK_VERSION),)
     $(error $(LOCAL_PATH): LOCAL_SDK_VERSION cannot be used in host module)
   endif
 
-  # Make sure we've built the NDK.
-  my_additional_dependencies += $(SOONG_OUT_DIR)/ndk_base.timestamp
+  # The compiles depend on the NDK header map and the headers listed in it. The
+  # links depend on the stubs they link.
+  my_additional_dependencies += $(NDK_SYSROOT_COMPILE_DEPS)
 
   my_min_sdk_version := $(MIN_SUPPORTED_SDK_VERSION)
 
@@ -230,12 +229,6 @@ ifneq ($(LOCAL_SDK_VERSION),)
   ifneq ($(my_ndk_api),current)
     my_api_level := $(my_ndk_api)
   endif
-
-  my_built_ndk := $(SOONG_OUT_DIR)/ndk
-  my_ndk_triple := $($(LOCAL_2ND_ARCH_VAR_PREFIX)TARGET_NDK_TRIPLE)
-  my_ndk_sysroot := $(my_built_ndk)/sysroot
-
-  my_ndk_sysroot_lib := $(my_ndk_sysroot)/usr/lib/$(my_ndk_triple)/$(my_ndk_api)
 
   # The bionic linker now has support for packed relocations and gnu style
   # hashes (which are much faster!), but shipping to older devices requires
@@ -1492,16 +1485,14 @@ built_shared_library_deps := $(addsuffix .toc, $(built_shared_libraries))
 # Add the NDK libraries to the built module dependency
 my_system_shared_libraries_fullpath := \
     $(my_ndk_stl_shared_lib_fullpath) \
-    $(addprefix $(my_ndk_sysroot_lib)/, \
-        $(addsuffix $(so_suffix), $(my_system_shared_libraries)))
+    $(call ndk-stub-libraries,$(my_system_shared_libraries),$(my_ndk_api),$(LOCAL_2ND_ARCH_VAR_PREFIX))
 
 # We need to preserve the ordering of LOCAL_SHARED_LIBRARIES regardless of
 # whether the libs are generated or prebuilt, so we simply can't split into two
 # lists and use addprefix.
 my_ndk_shared_libraries_fullpath := \
-    $(foreach _lib,$(my_ndk_shared_libraries),\
-        $(if $(filter $(NDK_KNOWN_LIBS),$(_lib)),\
-            $(my_ndk_sysroot_lib)/$(_lib)$(so_suffix)))
+    $(call ndk-stub-libraries,$(filter $(NDK_KNOWN_LIBS),$(my_ndk_shared_libraries)),\
+        $(my_ndk_api),$(LOCAL_2ND_ARCH_VAR_PREFIX))
 
 built_shared_libraries += \
     $(my_ndk_shared_libraries_fullpath) \
@@ -1670,7 +1661,7 @@ ifeq ($(call module-in-vendor-or-product),true)
 else ifdef LOCAL_SDK_VERSION
   my_target_global_c_includes :=
   my_target_global_c_system_includes := $(my_ndk_stl_include_path)
-  my_target_global_cflags += --sysroot $(my_ndk_sysroot)
+  my_target_global_cflags += $($(LOCAL_2ND_ARCH_VAR_PREFIX)TARGET_NDK_SYSROOT_CFLAGS)
 else
   my_target_global_c_includes := $(SRC_HEADERS) \
     $($(LOCAL_2ND_ARCH_VAR_PREFIX)$(my_prefix)C_INCLUDES)

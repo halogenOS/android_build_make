@@ -1491,10 +1491,8 @@ $(hide) $(PRIVATE_CXX_LINK) -fuse-ld=lld -target $(CLANG_TARGET_TRIPLE) -shared 
   $(dir $@)/$(notdir $(<:.bc=.o)) \
   $(RS_PREBUILT_COMPILER_RT) \
   -o $@ $(CLANG_TARGET_GLOBAL_LDFLAGS) -Wl,--hash-style=sysv \
-  -L $(SOONG_OUT_DIR)/ndk/platforms/android-$(PRIVATE_SDK_VERSION)/arch-$(TARGET_ARCH)/usr/lib64 \
-  -L $(SOONG_OUT_DIR)/ndk/platforms/android-$(PRIVATE_SDK_VERSION)/arch-$(TARGET_ARCH)/usr/lib \
   $(call intermediates-dir-for,SHARED_LIBRARIES,libRSSupport)/libRSSupport.so \
-  -lm -lc
+  $(PRIVATE_NDK_STUBS)
 endef
 
 ###########################################################
@@ -4142,4 +4140,18 @@ endef
 define use_soong_sdk_libraries
   $(foreach l,$(1),$(if $(filter $(l),$(SOONG_SDK_VARIANT_MODULES)),\
       $(l).sdk,$(l)))
+endef
+
+###########################################################
+## The stubs of NDK libraries, where Soong built them, in the
+## order of the libraries
+## $(1): library names, e.g. libc libm
+## $(2): NDK API level
+## $(3): 2ND_ for the second architecture, empty for the first
+###########################################################
+define ndk-stub-libraries
+$(foreach _ndk_stub_lib,$(1),$(or $(SOONG_$(3)TARGET_NDK_STUB_$(_ndk_stub_lib).$(2)),\
+  $(error $(LOCAL_PATH): $(LOCAL_MODULE): Soong has no stub of $(_ndk_stub_lib) for NDK API level $(2). \
+    Raise LOCAL_SDK_VERSION to an API level at which $(_ndk_stub_lib) is in the NDK$(comma) \
+    or stop linking $(_ndk_stub_lib))))
 endef
