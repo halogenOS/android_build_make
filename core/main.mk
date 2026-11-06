@@ -1048,7 +1048,9 @@ define product-installed-modules
   $(eval _pif_modules := $(filter-out $(_pif_overrides), $(_pif_modules))) \
   $(eval ### Resolve the :32 :64 module name) \
   $(eval _pif_modules := $(sort $(call resolve-bitness-for-modules,TARGET,$(_pif_modules)))) \
-  $(call expand-required-modules,_pif_modules,$(_pif_modules),$(_pif_overrides)) \
+  $(eval ### A removed package is kept out of the expansion the same way as an overridden one) \
+  $(eval _pif_removed := $(call resolve-bitness-for-modules,TARGET,$(call get-product-var,$(1),PRODUCT_REMOVED_PACKAGES))) \
+  $(call expand-required-modules,_pif_modules,$(_pif_modules),$(_pif_overrides) $(_pif_removed)) \
   $(_pif_modules)
 endef
 
@@ -1154,6 +1156,15 @@ else ifdef FULL_BUILD
   # WARNING: The product_MODULES variable is depended on by external files.
   # It contains the list of register names that will be installed on the device
   product_MODULES := $(_pif_modules)
+
+  _required_by_product_modules := $(foreach m,$(product_MODULES),$(ALL_MODULES.$(m).REQUIRED_FROM_TARGET))
+  _stale_removed_packages := $(foreach p,$(PRODUCT_REMOVED_PACKAGES),\
+    $(if $(or $(filter $(p),$(_removed_packages_listed)),\
+              $(filter $(call resolve-bitness-for-modules,TARGET,$(p)),$(_required_by_product_modules))),,$(p)))
+  $(call maybe-print-list-and-error,$(_stale_removed_packages),\
+    Nothing in $(INTERNAL_PRODUCT) installs these PRODUCT_REMOVED_PACKAGES entries$(comma) delete them)
+  _required_by_product_modules :=
+  _stale_removed_packages :=
 
   # Verify the artifact path requirements made by included products.
   is_asan := $(if $(filter address,$(SANITIZE_TARGET)),true)

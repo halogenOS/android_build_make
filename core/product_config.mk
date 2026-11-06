@@ -281,6 +281,21 @@ ifneq ($(ALLOW_RULES_IN_PRODUCT_CONFIG),)
 _product_config_saved_KATI_ALLOW_RULES :=
 endif
 
+# $(1): package names. Returns each name in every form a PRODUCT_PACKAGES* list accepts.
+define product-package-forms
+$(foreach p,$(1),$(p) $(p):32 $(p):64)
+endef
+
+_product_package_lists := $(filter PRODUCT_PACKAGES%,$(_product_list_vars))
+_listed_product_packages := $(foreach v,$(_product_package_lists),$($(v)))
+# Read by main.mk, which reports removed packages that nothing installs.
+_removed_packages_listed := $(foreach p,$(PRODUCT_REMOVED_PACKAGES),\
+  $(if $(filter $(call product-package-forms,$(p)),$(_listed_product_packages)),$(p)))
+$(foreach v,$(_product_package_lists),\
+  $(eval $(v) := $(filter-out $(call product-package-forms,$(PRODUCT_REMOVED_PACKAGES)),$($(v)))))
+_listed_product_packages :=
+_product_package_lists :=
+
 # Sort/dedup all PRODUCT_PACKAGES variables. This is every PRODUCT_PACKAGES_* variable that appears
 # in product-installed-modules.
 PRODUCT_PACKAGES := $(sort $(PRODUCT_PACKAGES))

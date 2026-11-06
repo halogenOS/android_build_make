@@ -60,6 +60,10 @@ _product_list_vars += PRODUCT_PACKAGES_DEBUG_JAVA_COVERAGE
 _product_list_vars += PRODUCT_PACKAGES_ENG
 _product_list_vars += PRODUCT_PACKAGES_TESTS
 
+# Packages taken out of every PRODUCT_PACKAGES* list, also when an inherited makefile adds them.
+# A module that requires one of them does not bring it back.
+_product_list_vars += PRODUCT_REMOVED_PACKAGES
+
 # The device that this product maps to.
 _product_single_value_vars += PRODUCT_DEVICE
 _product_single_value_vars += PRODUCT_MANUFACTURER
