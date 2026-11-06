@@ -21,6 +21,7 @@ _product_single_value_vars :=
 
 # Variables that are lists of values.
 _product_list_vars :=
+_product_package_list_vars :=
 
 _product_single_value_vars += PRODUCT_NAME
 _product_single_value_vars += PRODUCT_MODEL
@@ -44,24 +45,27 @@ _product_list_vars += PRODUCT_AAPT_CONFIG
 _product_single_value_vars += PRODUCT_AAPT_PREF_CONFIG
 _product_list_vars += PRODUCT_AAPT_PREBUILT_DPI
 _product_list_vars += PRODUCT_HOST_PACKAGES
-_product_list_vars += PRODUCT_PACKAGES
-_product_list_vars += PRODUCT_PACKAGES_DEBUG
-_product_list_vars += PRODUCT_PACKAGES_DEBUG_ASAN
-_product_list_vars += PRODUCT_PACKAGES_ARM64
+_product_package_list_vars += PRODUCT_PACKAGES
+_product_package_list_vars += PRODUCT_PACKAGES_DEBUG
+_product_package_list_vars += PRODUCT_PACKAGES_DEBUG_ASAN
+_product_package_list_vars += PRODUCT_PACKAGES_ARM64
 
 # packages that are added to PRODUCT_PACKAGES based on the PRODUCT_SHIPPING_API_LEVEL
 # These are only added if the shipping API level is that level or lower
-_product_list_vars += PRODUCT_PACKAGES_SHIPPING_API_LEVEL_29
-_product_list_vars += PRODUCT_PACKAGES_SHIPPING_API_LEVEL_33
-_product_list_vars += PRODUCT_PACKAGES_SHIPPING_API_LEVEL_34
+_product_package_list_vars += PRODUCT_PACKAGES_SHIPPING_API_LEVEL_29
+_product_package_list_vars += PRODUCT_PACKAGES_SHIPPING_API_LEVEL_33
+_product_package_list_vars += PRODUCT_PACKAGES_SHIPPING_API_LEVEL_34
 
 # Packages included only for eng/userdebug builds, when building with EMMA_INSTRUMENT=true
-_product_list_vars += PRODUCT_PACKAGES_DEBUG_JAVA_COVERAGE
-_product_list_vars += PRODUCT_PACKAGES_ENG
-_product_list_vars += PRODUCT_PACKAGES_TESTS
+_product_package_list_vars += PRODUCT_PACKAGES_DEBUG_JAVA_COVERAGE
+_product_package_list_vars += PRODUCT_PACKAGES_ENG
+_product_package_list_vars += PRODUCT_PACKAGES_TESTS
+_product_list_vars += $(_product_package_list_vars)
 
-# Packages taken out of every PRODUCT_PACKAGES* list, also when an inherited makefile adds them.
-# A module that requires one of them does not bring it back.
+# Modules taken out of every PRODUCT_PACKAGES* list, also when an inherited makefile adds them.
+# A module that requires one of them does not bring it back, and its overrides do not apply.
+# Each entry is a plain module name and covers its :32 and :64 forms. An entry that nothing in
+# the product would install fails the build.
 _product_list_vars += PRODUCT_REMOVED_PACKAGES
 
 # The device that this product maps to.
@@ -515,7 +519,7 @@ _product_single_value_vars +=  PRODUCT_SOONG_INCREMENTAL_ANALYSIS
 # To provide a symlink target for $(TARGET_ROOT_OUT)/bugreports instead of using the default location defined in system/core/rootdir/create_root_structure.mk
 _product_single_value_vars += PRODUCT_BUGREPORTS_SYMLINK_TARGET
 
-.KATI_READONLY := _product_single_value_vars _product_list_vars
+.KATI_READONLY := _product_single_value_vars _product_list_vars _product_package_list_vars
 _product_var_list :=$= $(_product_single_value_vars) $(_product_list_vars)
 
 #
@@ -663,6 +667,11 @@ $(foreach v,\
   $(KATI_obsolete_var PRODUCTS.$(INTERNAL_PRODUCT).$(v),Use $(v) instead) \
 ) \
 $(call dump-phase-end,build/make/core/product.mk)
+endef
+
+# $(1): module names. Returns each name in every form a PRODUCT_PACKAGES* list accepts.
+define product-package-forms
+$(foreach p,$(1),$(p) $(p):32 $(p):64)
 endef
 
 define add-to-product-copy-files-if-exists

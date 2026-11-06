@@ -281,33 +281,27 @@ ifneq ($(ALLOW_RULES_IN_PRODUCT_CONFIG),)
 _product_config_saved_KATI_ALLOW_RULES :=
 endif
 
-# $(1): package names. Returns each name in every form a PRODUCT_PACKAGES* list accepts.
-define product-package-forms
-$(foreach p,$(1),$(p) $(p):32 $(p):64)
-endef
+ifneq (,$(filter %:32 %:64,$(PRODUCT_REMOVED_PACKAGES)))
+  $(error PRODUCT_REMOVED_PACKAGES takes module names without :32 or :64: $(filter %:32 %:64,$(PRODUCT_REMOVED_PACKAGES)))
+endif
+ifneq (,$(PRODUCT_REMOVED_PACKAGES))
+  ifneq (,$(filter true,$(PRODUCT_SOONG_ONLY))$(PRODUCT_SOONG_DEFINED_SYSTEM_IMAGE))
+    $(error PRODUCT_REMOVED_PACKAGES works only for images built by Make$(comma) and $(INTERNAL_PRODUCT) sets PRODUCT_SOONG_ONLY or PRODUCT_SOONG_DEFINED_SYSTEM_IMAGE)
+  endif
+endif
 
-_product_package_lists := $(filter PRODUCT_PACKAGES%,$(_product_list_vars))
-_listed_product_packages := $(foreach v,$(_product_package_lists),$($(v)))
-# Read by main.mk, which reports removed packages that nothing installs.
-_removed_packages_listed := $(foreach p,$(PRODUCT_REMOVED_PACKAGES),\
+_removed_package_forms := $(call product-package-forms,$(PRODUCT_REMOVED_PACKAGES))
+_listed_product_packages := $(foreach v,$(_product_package_list_vars),$($(v)))
+# The lists lose this fact when the removed packages are filtered out of them below.
+_removed_packages_in_lists := $(foreach p,$(PRODUCT_REMOVED_PACKAGES),\
   $(if $(filter $(call product-package-forms,$(p)),$(_listed_product_packages)),$(p)))
-$(foreach v,$(_product_package_lists),\
-  $(eval $(v) := $(filter-out $(call product-package-forms,$(PRODUCT_REMOVED_PACKAGES)),$($(v)))))
-_listed_product_packages :=
-_product_package_lists :=
+.KATI_READONLY := _removed_packages_in_lists
 
-# Sort/dedup all PRODUCT_PACKAGES variables. This is every PRODUCT_PACKAGES_* variable that appears
-# in product-installed-modules.
-PRODUCT_PACKAGES := $(sort $(PRODUCT_PACKAGES))
-PRODUCT_PACKAGES_DEBUG := $(sort $(PRODUCT_PACKAGES_DEBUG))
-PRODUCT_PACKAGES_ENG := $(sort $(PRODUCT_PACKAGES_ENG))
-PRODUCT_PACKAGES_TESTS := $(sort $(PRODUCT_PACKAGES_TESTS))
-PRODUCT_PACKAGES_DEBUG_ASAN := $(sort $(PRODUCT_PACKAGES_DEBUG_ASAN))
-PRODUCT_PACKAGES_DEBUG_JAVA_COVERAGE := $(sort $(PRODUCT_PACKAGES_DEBUG_JAVA_COVERAGE))
-PRODUCT_PACKAGES_ARM64 := $(sort $(PRODUCT_PACKAGES_ARM64))
-PRODUCT_PACKAGES_SHIPPING_API_LEVEL_29 := $(sort $(PRODUCT_PACKAGES_SHIPPING_API_LEVEL_29))
-PRODUCT_PACKAGES_SHIPPING_API_LEVEL_33 := $(sort $(PRODUCT_PACKAGES_SHIPPING_API_LEVEL_33))
-PRODUCT_PACKAGES_SHIPPING_API_LEVEL_34 := $(sort $(PRODUCT_PACKAGES_SHIPPING_API_LEVEL_34))
+# Sort/dedup all PRODUCT_PACKAGES variables, without the removed packages.
+$(foreach v,$(_product_package_list_vars),\
+  $(eval $(v) := $(sort $(filter-out $(_removed_package_forms),$($(v))))))
+_listed_product_packages :=
+_removed_package_forms :=
 
 ############################################################################
 PRODUCT_MAKEFILE_PATH := $(current_product_makefile)

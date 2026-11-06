@@ -573,10 +573,11 @@ $(call add-all-host-cross-to-host-cross-required-modules-deps)
 
 # Sets up dependencies such that whenever a target module is installed,
 # any other target modules listed in $(ALL_MODULES.$(m).REQUIRED_FROM_TARGET) will also be installed
-# This doesn't apply to ORDERONLY_INSTALLED items.
+# This doesn't apply to ORDERONLY_INSTALLED items, nor to modules in PRODUCT_REMOVED_PACKAGES.
 define add-all-target-to-target-required-modules-deps
+$(eval _removed_target_modules := $(call resolve-bitness-for-modules,TARGET,$(PRODUCT_REMOVED_PACKAGES))) \
 $(foreach m,$(ALL_MODULES), \
-  $(eval r := $(ALL_MODULES.$(m).REQUIRED_FROM_TARGET)) \
+  $(eval r := $(filter-out $(_removed_target_modules),$(ALL_MODULES.$(m).REQUIRED_FROM_TARGET))) \
   $(if $(r), \
     $(eval r := $(call module-installed-files,$(r))) \
     $(eval t_m := $(filter $(TARGET_OUT_ROOT)/%, $(ALL_MODULES.$(m).INSTALLED))) \
@@ -585,7 +586,8 @@ $(foreach m,$(ALL_MODULES), \
     $(eval t_r := $(filter-out $(t_m), $(t_r))) \
     $(if $(t_m), $(eval $(call add-required-deps, $(t_m),$(t_r)))) \
   ) \
-)
+) \
+$(eval _removed_target_modules :=)
 endef
 $(call add-all-target-to-target-required-modules-deps)
 
@@ -961,17 +963,18 @@ endef
 #       the variable will be modified to hold the expanded results.
 # $(2): The initial module name list.
 # $(3): The list of overridden modules.
+# $(4): The list of removed modules. They are left out, and their overrides do not apply.
 # Returns empty string (maybe with some whitespaces).
 define expand-required-modules
 $(eval _erm_req := $(foreach m,$(2),$(ALL_MODULES.$(m).REQUIRED_FROM_TARGET))) \
-$(eval _erm_new_modules := $(sort $(filter-out $($(1)),$(_erm_req)))) \
+$(eval _erm_new_modules := $(sort $(filter-out $($(1)) $(4),$(_erm_req)))) \
 $(eval _erm_new_overrides := $(call module-overrides,$(_erm_new_modules))) \
 $(eval _erm_all_overrides := $(3) $(_erm_new_overrides)) \
 $(eval _erm_new_modules := $(filter-out $(_erm_all_overrides), $(_erm_new_modules))) \
 $(eval $(1) := $(filter-out $(_erm_new_overrides),$($(1)))) \
 $(eval $(1) += $(_erm_new_modules)) \
 $(if $(_erm_new_modules),\
-  $(call expand-required-modules,$(1),$(_erm_new_modules),$(_erm_all_overrides)))
+  $(call expand-required-modules,$(1),$(_erm_new_modules),$(_erm_all_overrides),$(4)))
 endef
 
 # Same as expand-required-modules above, but does not handle module overrides, as
@@ -1043,14 +1046,15 @@ define product-installed-modules
     ) \
     $(call auto-included-modules) \
   ) \
+  $(eval ### Filter out the removed packages before their overrides are collected) \
+  $(eval _pif_modules := $(filter-out $(call product-package-forms,$(call get-product-var,$(1),PRODUCT_REMOVED_PACKAGES)),$(_pif_modules))) \
   $(eval ### Filter out the overridden packages and executables before doing expansion) \
   $(eval _pif_overrides := $(call module-overrides,$(_pif_modules))) \
   $(eval _pif_modules := $(filter-out $(_pif_overrides), $(_pif_modules))) \
   $(eval ### Resolve the :32 :64 module name) \
   $(eval _pif_modules := $(sort $(call resolve-bitness-for-modules,TARGET,$(_pif_modules)))) \
-  $(eval ### A removed package is kept out of the expansion the same way as an overridden one) \
   $(eval _pif_removed := $(call resolve-bitness-for-modules,TARGET,$(call get-product-var,$(1),PRODUCT_REMOVED_PACKAGES))) \
-  $(call expand-required-modules,_pif_modules,$(_pif_modules),$(_pif_overrides) $(_pif_removed)) \
+  $(call expand-required-modules,_pif_modules,$(_pif_modules),$(_pif_overrides),$(_pif_removed)) \
   $(_pif_modules)
 endef
 
@@ -1157,14 +1161,21 @@ else ifdef FULL_BUILD
   # It contains the list of register names that will be installed on the device
   product_MODULES := $(_pif_modules)
 
-  _required_by_product_modules := $(foreach m,$(product_MODULES),$(ALL_MODULES.$(m).REQUIRED_FROM_TARGET))
-  _stale_removed_packages := $(foreach p,$(PRODUCT_REMOVED_PACKAGES),\
-    $(if $(or $(filter $(p),$(_removed_packages_listed)),\
-              $(filter $(call resolve-bitness-for-modules,TARGET,$(p)),$(_required_by_product_modules))),,$(p)))
-  $(call maybe-print-list-and-error,$(_stale_removed_packages),\
-    Nothing in $(INTERNAL_PRODUCT) installs these PRODUCT_REMOVED_PACKAGES entries$(comma) delete them)
-  _required_by_product_modules :=
-  _stale_removed_packages :=
+  # An entry is in use when any variant of the product lists the module or requires it.
+  ifneq (true,$(ALLOW_MISSING_DEPENDENCIES))
+    ifneq (,$(PRODUCT_REMOVED_PACKAGES))
+      _modules_of_all_variants := $(sort $(call resolve-bitness-for-modules,TARGET,\
+        $(foreach v,$(_product_package_list_vars),$($(v))) $(call auto-included-modules)))
+      $(call expand-required-modules,_modules_of_all_variants,$(_modules_of_all_variants),,)
+      _stale_removed_packages := $(foreach p,$(PRODUCT_REMOVED_PACKAGES),\
+        $(if $(or $(filter $(p),$(_removed_packages_in_lists) $(call auto-included-modules)),\
+                  $(filter $(call resolve-bitness-for-modules,TARGET,$(p)),$(_modules_of_all_variants))),,$(p)))
+      $(call maybe-print-list-and-error,$(_stale_removed_packages),\
+        Nothing in $(INTERNAL_PRODUCT) installs these PRODUCT_REMOVED_PACKAGES entries$(comma) delete them)
+      _modules_of_all_variants :=
+      _stale_removed_packages :=
+    endif
+  endif
 
   # Verify the artifact path requirements made by included products.
   is_asan := $(if $(filter address,$(SANITIZE_TARGET)),true)
