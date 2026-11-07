@@ -331,6 +331,10 @@ ifdef TARGET_2ND_ARCH
   include $(BUILD_SYSTEM)/combo/select.mk
 endif
 
+# The product layer sets board variables for every board, after the combo makefiles have checked the
+# device's CPU and filled in its defaults.
+include product/custom/config/BoardConfigFinal.mk
+
 .KATI_READONLY := $(_board_strip_readonly_list)
 
 # BOARD_KERNEL_BUILD_MODULE names the Soong module that builds the device's kernel and installs
