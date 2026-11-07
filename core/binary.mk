@@ -1328,6 +1328,8 @@ endif
 
 include $(BUILD_SYSTEM)/allowed_ndk_types.mk
 
+my_recovery_module_path := $(filter $(TARGET_RECOVERY_OUT)/%,$(call get_non_asan_path,$(LOCAL_MODULE_PATH)))
+
 ifdef LOCAL_SDK_VERSION
 my_link_type := native:ndk:$(my_ndk_stl_family):$(my_ndk_stl_link_type)
 my_warn_types := $(my_warn_ndk_types)
@@ -1356,7 +1358,7 @@ else ifeq ($(call module-in-vendor-or-product),true)
         my_warn_types :=
         my_allowed_types := native:vendor native:vndk native:platform_vndk
     endif
-else ifneq ($(filter $(TARGET_RECOVERY_OUT)/%,$(call get_non_asan_path,$(LOCAL_MODULE_PATH))),)
+else ifneq ($(my_recovery_module_path),)
 my_link_type := native:recovery
 my_warn_types :=
 # TODO(b/113303515) remove native:platform and my_allowed_ndk_types
@@ -1646,10 +1648,17 @@ my_ldlibs += $(my_cxx_ldlibs)
 ###########################################################
 ifndef LOCAL_IS_HOST_MODULE
 
-my_target_global_cflags := $($(LOCAL_2ND_ARCH_VAR_PREFIX)CLANG_$(my_prefix)GLOBAL_CFLAGS)
-my_target_global_conlyflags := $($(LOCAL_2ND_ARCH_VAR_PREFIX)CLANG_$(my_prefix)GLOBAL_CONLYFLAGS) $(my_c_std_conlyflags)
-my_target_global_cppflags := $($(LOCAL_2ND_ARCH_VAR_PREFIX)CLANG_$(my_prefix)GLOBAL_CPPFLAGS) $(my_cpp_std_cppflags)
-my_target_global_ldflags := $($(LOCAL_2ND_ARCH_VAR_PREFIX)CLANG_$(my_prefix)GLOBAL_LDFLAGS)
+# The Soong image variation of the module decides whether it compiles for the CPU of the system side
+# or of the device, like the Soong modules of the same image.
+my_soong_image_variation := $(or $(filter vendor,$(my_image_variant)),$(if $(my_recovery_module_path),recovery), \
+  $(if $(filter $(TARGET_VENDOR_RAMDISK_OUT)/%,$(call get_non_asan_path,$(LOCAL_MODULE_PATH))),vendor_ramdisk))
+my_device_side := $(filter $(SOONG_DEVICE_SIDE_IMAGE_VARIATIONS),$(my_soong_image_variation))
+my_global_flags_prefix := $(LOCAL_2ND_ARCH_VAR_PREFIX)$(if $(my_device_side),DEVICE_SIDE_)CLANG_$(my_prefix)
+
+my_target_global_cflags := $($(my_global_flags_prefix)GLOBAL_CFLAGS)
+my_target_global_conlyflags := $($(my_global_flags_prefix)GLOBAL_CONLYFLAGS) $(my_c_std_conlyflags)
+my_target_global_cppflags := $($(my_global_flags_prefix)GLOBAL_CPPFLAGS) $(my_cpp_std_cppflags)
+my_target_global_ldflags := $($(my_global_flags_prefix)GLOBAL_LDFLAGS)
 include $(BUILD_SYSTEM)/pack_dyn_relocs_setup.mk
 ifeq ($(my_pack_module_relocations),true)
   my_target_global_ldflags += -Wl,--pack-dyn-relocs=android+relr -Wl,--use-android-relr-tags
