@@ -121,7 +121,7 @@ $(if $(filter true,$(BUILD_BROKEN_DUP_SYSPROP)),\
     $(eval _option := --allow-dup)\
 )
 
-$(2): $(POST_PROCESS_PROPS) $(INTERNAL_BUILD_ID_MAKEFILE) $(3) $(6) $(BUILT_KERNEL_VERSION_FILE_FOR_UFFD_GC) \
+$(2): $(POST_PROCESS_PROPS) $(INTERNAL_BUILD_ID_MAKEFILE) $(3) $(6) \
     $(SOONG_BUILD_DATE_TEXT_FILE) $(SOONG_BUILD_DATE_UNIX_TIME_FILE)
 	$(hide) echo Building $$@
 	$(hide) mkdir -p $$(dir $$@)
@@ -156,7 +156,6 @@ endif
 	)
 	$(hide) $(POST_PROCESS_PROPS) $$(_option) \
 	  --sdk-version $(PLATFORM_SDK_VERSION) \
-	  --kernel-version-file-for-uffd-gc "$(BUILT_KERNEL_VERSION_FILE_FOR_UFFD_GC)" \
 	  $$@ $(5)
 	$(hide) $(foreach file,$(strip $(6)),\
 	    if [ -f "$(file)" ]; then\

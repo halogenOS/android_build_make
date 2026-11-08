@@ -440,19 +440,6 @@ _product_single_value_vars += PRODUCT_SELINUX_TREBLE_LABELING_TRACKING_LIST_FILE
 _product_list_vars += PRODUCT_VENDOR_LINKER_CONFIG_FRAGMENTS
 _product_list_vars += PRODUCT_PRODUCT_LINKER_CONFIG_FRAGMENTS
 
-# Whether to use userfaultfd GC.
-# Possible values are:
-# - "default" or empty: both the build system and the runtime determine whether to use userfaultfd
-#   GC based on the vendor API level
-# - "true": forces the build system to use userfaultfd GC regardless of the vendor API level; the
-#   runtime determines whether to use userfaultfd GC based on the kernel support. Note that the
-#   device may have to re-compile everything on the first boot if the kernel doesn't support
-#   userfaultfd
-# - "false": disallows the build system and the runtime to use userfaultfd GC even if the device
-#   supports it. This option is temporary - the plan is to remove it by Aug 2025, at which time
-#   Mainline updates of the ART module will ignore it as well.
-_product_single_value_vars += PRODUCT_ENABLE_UFFD_GC
-
 # Specifies COW version to be used by update_engine and libsnapshot. If this value is not
 # specified we default to COW version 2 in update_engine for backwards compatibility
 _product_single_value_vars += PRODUCT_VIRTUAL_AB_COW_VERSION
