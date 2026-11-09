@@ -258,6 +258,10 @@ FULL_BUILD :=
 
 ifneq ($(dont_bother),true)
 FULL_BUILD := true
+
+# One command per line. foreach puts a space after each newline, which subst removes.
+$(file >$(OUT_DIR)/make_install_commands.txt,$(subst $(newline)$(space),$(newline),$(foreach c,$(COPY_FILE_OR_LINK_COMMANDS),$($(c))$(newline))))
+
 #
 # Include all of the makefiles in the system
 #

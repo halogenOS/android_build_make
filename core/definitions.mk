@@ -3369,16 +3369,25 @@ $(hide) rm -f $@
 $(hide) cp $< $@
 endef
 
+# The names of the variables with the commands of copy-file-or-link-to-new-target, in recipe
+# order, with {out} for the installed file and {src} for the file it comes from. These are the
+# recipe lines after the mkdir line, which Kati leaves out of the command. main.mk writes the
+# commands to make_install_commands.txt in the out directory, one per line. The siso config
+# reads that file to copy such files inside siso.
+COPY_FILE_OR_LINK_COMMANDS := COPY_FILE_OR_LINK_REMOVE_COMMAND COPY_FILE_OR_LINK_COPY_COMMAND
+COPY_FILE_OR_LINK_REMOVE_COMMAND := rm -f {out}
+COPY_FILE_OR_LINK_COPY_COMMAND := if [ -h {src} ]; then ln -s $$(realpath {src}) {out}; else cp {src} {out}; fi
+
+# $(1): one of the install commands above, filled in for the target and the first prerequisite
+define fill-install-command
+$(subst {src},$<,$(subst {out},$@,$(1)))
+endef
+
 # The same as copy-file-to-new-target, but preserve symlinks. Symlinks are
 # converted to absolute to not break.
 define copy-file-or-link-to-new-target
 @mkdir -p $(dir $@)
-$(hide) rm -f $@
-$(hide) if [ -h $< ]; then \
-  ln -s $$(realpath $<) $@; \
-else \
-  cp $< $@; \
-fi
+$(foreach c,$(COPY_FILE_OR_LINK_COMMANDS),$(hide) $(call fill-install-command,$($(c)))$(newline))
 endef
 
 # Copy a prebuilt file to a target location.
