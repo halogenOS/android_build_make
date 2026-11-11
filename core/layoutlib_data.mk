@@ -56,8 +56,7 @@ font_config :=
 fonts_device :=
 FONT_FILES :=
 
-# The following build process of build.prop, layoutlib-res.zip is moved here from release_layoutlib.sh
-# so the SBOM of all platform neutral artifacts and Linux/Windows artifacts of layoutlib can be built in Make/Soong.
+# The build process of build.prop runs here, so the SBOM of all platform neutral artifacts and Linux/Windows artifacts of layoutlib can be built in Make/Soong.
 # See go/layoutlib-sbom.
 
 # build.prop shipped with layoutlib
@@ -73,36 +72,15 @@ $(LAYOUTLIB_BUILD_PROP)/layoutlib-build.prop: $(INSTALLED_SDK_BUILD_PROP_TARGET)
 
 $(call dist-for-goals,layoutlib,$(LAYOUTLIB_BUILD_PROP)/layoutlib-build.prop:layoutlib_native/build.prop)
 
-# Resource files from frameworks/base/core/res/res
-LAYOUTLIB_RES := $(call intermediates-dir-for,PACKAGING,layoutlib-res,HOST,COMMON)
-# The find commands are written in the form that the find emulator of Kati
-# runs, so the check of the Kati stamp only looks at the directories they read
-# instead of running them again on every build.
-LAYOUTLIB_RES_FILES := $(sort $(filter-out \
-  frameworks/base/core/res/res/values-mcc% frameworks/base/core/res/res/values-mnc%, \
-  $(shell find frameworks/base/core/res/res -type f)))
-EMULATED_OVERLAYS_FILES := $(sort $(shell find frameworks/base/packages/overlays/*/res/))
-LAYOUTLIB_DEVICE_OVERLAYS_FILES :=
-$(LAYOUTLIB_RES)/layoutlib-res.zip: $(SOONG_ZIP) $(HOST_OUT_EXECUTABLES)/aapt2 $(LAYOUTLIB_RES_FILES) $(EMULATED_OVERLAYS_FILES) $(LAYOUTLIB_DEVICE_OVERLAYS_FILES) frameworks/layoutlib/overlay_codenames.txt
-	rm -rf $@
-	echo $(LAYOUTLIB_RES_FILES) > $(LAYOUTLIB_RES)/filelist_res.txt
-	$(SOONG_ZIP) -C frameworks/base/core/res -l $(LAYOUTLIB_RES)/filelist_res.txt -o $(LAYOUTLIB_RES)/temp_res.zip
-	echo $(EMULATED_OVERLAYS_FILES) > $(LAYOUTLIB_RES)/filelist_emulated_overlays.txt
-	$(SOONG_ZIP) -C frameworks/base/packages -l $(LAYOUTLIB_RES)/filelist_emulated_overlays.txt -o $(LAYOUTLIB_RES)/temp_emulated_overlays.zip
-	$(SOONG_ZIP) -C $(LAYOUTLIB_RES) -D $(LAYOUTLIB_RES)/overlays/ -o $(LAYOUTLIB_RES)/temp_device_overlays.zip
-	rm -rf $(LAYOUTLIB_RES)/data && unzip -q -d $(LAYOUTLIB_RES)/data $(LAYOUTLIB_RES)/temp_res.zip
-	unzip -q -d $(LAYOUTLIB_RES)/data $(LAYOUTLIB_RES)/temp_emulated_overlays.zip
-	unzip -q -d $(LAYOUTLIB_RES)/data $(LAYOUTLIB_RES)/temp_device_overlays.zip
-	rm -rf $(LAYOUTLIB_RES)/compiled && mkdir $(LAYOUTLIB_RES)/compiled && $(HOST_OUT_EXECUTABLES)/aapt2 compile $(LAYOUTLIB_RES)/data/res/**/*.9.png -o $(LAYOUTLIB_RES)/compiled
-	printf '<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.google.android.layoutlib" />' > $(LAYOUTLIB_RES)/AndroidManifest.xml
-	$(HOST_OUT_EXECUTABLES)/aapt2 link -R $(LAYOUTLIB_RES)/compiled/* -o $(LAYOUTLIB_RES)/compiled.apk --manifest $(LAYOUTLIB_RES)/AndroidManifest.xml
-	rm -rf $(LAYOUTLIB_RES)/compiled_apk && unzip -q -d $(LAYOUTLIB_RES)/compiled_apk $(LAYOUTLIB_RES)/compiled.apk
-	for f in $(LAYOUTLIB_RES)/compiled_apk/res/*; do mv "$$f" "$${f/-v4/}";done
-	for f in $(LAYOUTLIB_RES)/compiled_apk/res/**/*.9.png; do mv "$$f" "$${f/.9.png/.compiled.9.png}";done
-	cp -r $(LAYOUTLIB_RES)/compiled_apk/res $(LAYOUTLIB_RES)/data
-	$(SOONG_ZIP) -C $(LAYOUTLIB_RES)/data -D $(LAYOUTLIB_RES)/data/ -o $@
+# res.zip unpacked into layoutlib-res_intermediates/data, the folder read by the
+# layoutlib bridge tests in frameworks/layoutlib
+_layoutlib_res_data_timestamp := $(call intermediates-dir-for,PACKAGING,layoutlib-res,HOST,COMMON)/data.timestamp
+$(_layoutlib_res_data_timestamp): $(call intermediates-dir-for,ETC,layoutlib-res)/layoutlib-res
+	rm -rf $(dir $@)data
+	unzip -q -d $(dir $@)data $<
+	touch $@
 
-$(call dist-for-goals,layoutlib,$(LAYOUTLIB_RES)/layoutlib-res.zip:layoutlib_native/res.zip)
+layoutlib layoutlib-tests: $(_layoutlib_res_data_timestamp)
 
 # SBOM of layoutlib artifacts
 LAYOUTLIB_SBOM := $(call intermediates-dir-for,PACKAGING,layoutlib-sbom,HOST)
@@ -110,16 +88,20 @@ _layoutlib_font_config_files := $(sort $(wildcard frameworks/base/data/fonts/*.x
 _layoutlib_fonts_files := $(filter $(TARGET_OUT)/fonts/%.ttf $(TARGET_OUT)/fonts/%.ttc $(TARGET_OUT)/fonts/%.otf, $(INTERNAL_SYSTEMIMAGE_FILES))
 _layoutlib_keyboard_files := $(sort $(wildcard frameworks/base/data/keyboards/*.kcm))
 _layoutlib_hyphen_files := $(filter $(TARGET_OUT)/usr/hyphen-data/%.hyb, $(INTERNAL_SYSTEMIMAGE_FILES))
+# Each source file of res.zip as "path in the archive,source path", listed by
+# the Soong module layoutlib-res-files in frameworks/base
+_layoutlib_res_files := $(call intermediates-dir-for,ETC,layoutlib-res-files)/layoutlib-res-files
 
 # Find out files disted with layoutlib in Soong.
 ### Filter out static libraries for Windows and files already handled in make.
+### res.zip is listed by its source files from _layoutlib_res_files instead.
 _layoutlib_filter_out_disted := $(addprefix layoutlib_native/,fonts/% keyboards/% build.prop res.zip windows/%.a)
 _layoutlib_files_disted_by_soong := \
   $(strip \
     $(foreach p,$(_all_dist_src_dst_pairs), \
       $(if $(filter-out $(_layoutlib_filter_out_disted),$(filter layoutlib_native/% layoutlib.jar,$(call word-colon,2,$p))),$p)))
 
-$(LAYOUTLIB_SBOM)/sbom-metadata.csv:
+$(LAYOUTLIB_SBOM)/sbom-metadata.csv: $(_layoutlib_res_files)
 	rm -rf $@
 	echo installed_file,module_path,soong_module_type,is_prebuilt_make_module,product_copy_files,kernel_module_copy_files,is_platform_generated,build_output_path,static_libraries,whole_static_libraries,is_static_lib >> $@
 	echo build.prop,,,,,,Y,$(LAYOUTLIB_BUILD_PROP)/layoutlib-build.prop,,, >> $@
@@ -157,28 +139,11 @@ $(LAYOUTLIB_SBOM)/sbom-metadata.csv:
 	  echo $(patsubst layoutlib_native/%,%,$(_dist_file)),$(_module_path),$(_soong_module_type),,,,,$(_prebuilt_module_file),,, >> $@; \
 	)
 
-	$(foreach f,$(LAYOUTLIB_RES_FILES), \
-	  $(eval _path := $(subst frameworks/base/core/res,data,$f)) \
-	  echo $(_path),,,,,,Y,$f,,, >> $@; \
-	)
-
-	$(foreach f,$(EMULATED_OVERLAYS_FILES), \
-	  $(eval _path := $(subst frameworks/base/packages,data,$f)) \
-	  echo $(_path),,,,,,Y,$f,,, >> $@; \
-	)
-
-	for line in $$(cut -f 1 frameworks/layoutlib/overlay_codenames.txt); do \
-	  splitLine=($${line//:/ }); \
-	  for f in $(LAYOUTLIB_DEVICE_OVERLAYS_FILES); do \
-	    if [[ $$f == */$${splitLine[0]}/* ]]; then \
-	      echo data/overlays/$${splitLine[1]}/res/values/$$(basename $$f),,,,,,Y,$$f,,, >> $@; \
-	    fi \
-	  done \
-	done
+	sed 's|^\([^,]*\),\(.*\)$$|\1,,,,,,Y,\2,,,|' $(_layoutlib_res_files) >> $@
 
 .PHONY: layoutlib-sbom
 layoutlib-sbom: $(LAYOUTLIB_SBOM)/layoutlib.spdx.json
-$(LAYOUTLIB_SBOM)/layoutlib.spdx.json: $(PRODUCT_OUT)/always_dirty_file.txt $(GEN_SBOM) $(LAYOUTLIB_SBOM)/sbom-metadata.csv $(_layoutlib_font_config_files) $(_layoutlib_fonts_files) $(LAYOUTLIB_BUILD_PROP)/layoutlib-build.prop $(_layoutlib_keyboard_files) $(_layoutlib_hyphen_files) $(LAYOUTLIB_RES_FILES) $(EMULATED_OVERLAYS_FILES) $(LAYOUTLIB_DEVICE_OVERLAYS_FILES) frameworks/layoutlib/overlay_codenames.txt
+$(LAYOUTLIB_SBOM)/layoutlib.spdx.json: $(PRODUCT_OUT)/always_dirty_file.txt $(GEN_SBOM) $(LAYOUTLIB_SBOM)/sbom-metadata.csv $(_layoutlib_font_config_files) $(_layoutlib_fonts_files) $(LAYOUTLIB_BUILD_PROP)/layoutlib-build.prop $(_layoutlib_keyboard_files) $(_layoutlib_hyphen_files)
 	rm -rf $@
 	$(GEN_SBOM) --output_file $@ --metadata $(LAYOUTLIB_SBOM)/sbom-metadata.csv --build_version $(BUILD_FINGERPRINT_FROM_FILE) --product_mfr "$(PRODUCT_MANUFACTURER)" --module_name "layoutlib" --json
 
