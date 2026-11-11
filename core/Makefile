@@ -1174,19 +1174,21 @@ ifndef BOARD_KERNEL_MODULES_LOAD_16K
   BOARD_KERNEL_MODULES_LOAD_16K := $(BOARD_KERNEL_MODULES_16K)
 endif
 
+ramdisk_16k_modules := $(foreach file,$(BOARD_KERNEL_MODULES_16K),$(RAMDISK_16K_STAGING_DIR)/lib/modules/0.0/$(notdir $(file)))
+$(BUILT_RAMDISK_16K_TARGET): PRIVATE_MODULES := $(ramdisk_16k_modules)
 $(BUILT_RAMDISK_16K_TARGET): $(DEPMOD) $(MKBOOTFS) $(EXTRACT_KERNEL) $(COMPRESSION_COMMAND_DEPS)
-$(BUILT_RAMDISK_16K_TARGET): $(foreach file,$(BOARD_KERNEL_MODULES_16K),$(RAMDISK_16K_STAGING_DIR)/lib/modules/0.0/$(notdir $(file)))
-	$(DEPMOD) -b $(RAMDISK_16K_STAGING_DIR) 0.0
-	rm -f $(RAMDISK_16K_STAGING_DIR)/lib/modules/0.0/modules.load
-	for MODULE in $(BOARD_KERNEL_MODULES_LOAD_16K); do \
-		basename $$MODULE >> $(RAMDISK_16K_STAGING_DIR)/lib/modules/0.0/modules.load ; \
-	done;
-	rm -rf $(TARGET_OUT_RAMDISK_16K)/lib/modules
-	mkdir -p $(TARGET_OUT_RAMDISK_16K)/lib/modules
+$(BUILT_RAMDISK_16K_TARGET): $(ramdisk_16k_modules)
+	rm -rf $(TARGET_OUT_RAMDISK_16K)
 	KERNEL_RELEASE=`$(EXTRACT_KERNEL) --tools lz4:$(LZ4) --input $(BOARD_KERNEL_PATH_16K) --output-release` ;\
 	IS_16K_KERNEL=`$(EXTRACT_KERNEL) --tools lz4:$(LZ4) --input $(BOARD_KERNEL_PATH_16K) --output-config` ;\
 	if [[ "$$IS_16K_KERNEL" == *"CONFIG_ARM64_16K_PAGES=y"* ]]; then SUFFIX=_16k; fi ;\
-	cp -r $(RAMDISK_16K_STAGING_DIR)/lib/modules/0.0 $(TARGET_OUT_RAMDISK_16K)/lib/modules/$$KERNEL_RELEASE$$SUFFIX
+	MODULES_DIR=$(TARGET_OUT_RAMDISK_16K)/lib/modules/$$KERNEL_RELEASE$$SUFFIX ;\
+	mkdir -p $$MODULES_DIR && \
+	cp $(PRIVATE_MODULES) $$MODULES_DIR && \
+	$(DEPMOD) -b $(TARGET_OUT_RAMDISK_16K) $$KERNEL_RELEASE$$SUFFIX && \
+	for MODULE in $(BOARD_KERNEL_MODULES_LOAD_16K); do \
+		basename $$MODULE >> $$MODULES_DIR/modules.load ; \
+	done
 	$(MKBOOTFS) $(TARGET_OUT_RAMDISK_16K) | $(COMPRESSION_COMMAND) > $@
 
 # Builds a ramdisk using modules defined in BOARD_KERNEL_MODULES_16K
