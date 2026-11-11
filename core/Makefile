@@ -327,7 +327,8 @@ $(call declare-0p-target,$(INSTALLED_SDK_BUILD_PROP_TARGET))
 # -----------------------------------------------------------------
 # declare recovery ramdisk files
 ifeq ($(BUILDING_RECOVERY_IMAGE),true)
-INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP := $(call intermediates-dir-for,PACKAGING,recovery)/ramdisk_files-timestamp
+recovery_intermediates := $(call intermediates-dir-for,PACKAGING,recovery)
+INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP := $(recovery_intermediates)/ramdisk_files-timestamp
 endif
 
 # -----------------------------------------------------------------
@@ -2482,9 +2483,18 @@ recovery_sepolicy := \
     $(TARGET_RECOVERY_ROOT_OUT)/product_service_contexts \
     $(TARGET_RECOVERY_ROOT_OUT)/product_property_contexts
 
-# Passed into rsync from non-recovery root to recovery root, to avoid overwriting recovery-specific
-# SELinux files
-IGNORE_RECOVERY_SEPOLICY := $(patsubst $(TARGET_RECOVERY_OUT)/%,--exclude=/%,$(recovery_sepolicy))
+# Files of the root directory left out of the recovery root: sdcard, which recovery creates as a
+# directory, the cache link without a cache image, the files that recovery has its own SELinux files
+# for, and the init scripts at the top of the root directory except init.recovery.*.rc.
+root_files_left_out_of_recovery := sdcard $(if $(BUILDING_CACHE_IMAGE),,cache) \
+    $(patsubst $(TARGET_RECOVERY_ROOT_OUT)/%,%,$(recovery_sepolicy)) \
+    $(filter-out init.recovery.%.rc,$(filter init%.rc,$(foreach f,$(INTERNAL_ROOT_FILES), \
+      $(if $(filter $(TARGET_ROOT_OUT)/,$(dir $(f))),$(notdir $(f))))))
+recovery_files_from_root := $(filter-out \
+    $(foreach f,$(root_files_left_out_of_recovery),$(TARGET_ROOT_OUT)/$(f) $(TARGET_ROOT_OUT)/$(f)/%), \
+    $(INTERNAL_ROOT_FILES))
+recovery_files_from_root_list := $(recovery_intermediates)/files_from_root.txt
+$(eval $(call write-partition-file-list,$(recovery_files_from_root_list),$(TARGET_ROOT_OUT),$(recovery_files_from_root)))
 
 # if building multiple boot images from multiple kernels, use the first kernel listed
 # for the recovery image
@@ -2761,18 +2771,16 @@ $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP): $(MKBOOTFS) $(COMPRESSION_COMMAND_
 	    $(INSTALLED_RECOVERY_BUILD_PROP_TARGET) \
 	    $(INSTALLED_RECOVERY_RAMDISK_BUILD_PROP_TARGET) \
 	    $(recovery_resource_deps) \
-	    $(recovery_fstab)
+	    $(recovery_fstab) \
+	    $(recovery_files_from_root_list)
 	# Making recovery image
 	mkdir -p $(TARGET_RECOVERY_OUT)
 	mkdir -p $(TARGET_RECOVERY_ROOT_OUT)/sdcard $(TARGET_RECOVERY_ROOT_OUT)/tmp
 	# Copying baseline ramdisk...
 	# Use rsync because "cp -Rf" fails to overwrite broken symlinks on Mac.
-	rsync -a --exclude=sdcard $(IGNORE_RECOVERY_SEPOLICY) $(IGNORE_CACHE_LINK) $(TARGET_ROOT_OUT) $(TARGET_RECOVERY_OUT)
+	rsync -a --files-from=$(recovery_files_from_root_list) $(TARGET_ROOT_OUT)/ $(TARGET_RECOVERY_ROOT_OUT)/
 	# Modifying ramdisk contents...
 	ln -sf /system/bin/init $(TARGET_RECOVERY_ROOT_OUT)/init
-	# Removes $(TARGET_RECOVERY_ROOT_OUT)/init*.rc EXCEPT init.recovery*.rc.
-	find $(TARGET_RECOVERY_ROOT_OUT) -maxdepth 1 -name 'init*.rc' -type f -not -name "init.recovery.*.rc" | xargs rm -f
-	cp $(TARGET_ROOT_OUT)/init.recovery.*.rc $(TARGET_RECOVERY_ROOT_OUT)/ 2> /dev/null || true # Ignore error when the src file doesn't exist.
 	mkdir -p $(TARGET_RECOVERY_ROOT_OUT)/res
 	rm -rf $(TARGET_RECOVERY_ROOT_OUT)/res/*
 	cp -rf $(recovery_resources_common)/* $(TARGET_RECOVERY_ROOT_OUT)/res
@@ -2861,6 +2869,8 @@ recoveryimage-nodeps:
 	$(call build-recoveryimage-target, $(INSTALLED_RECOVERYIMAGE_TARGET), \
 	  $(if $(filter true, $(BOARD_EXCLUDE_KERNEL_FROM_RECOVERY_IMAGE)),, $(recovery_kernel)))
 
+$(eval $(call write-partition-file-list,$(recovery_intermediates)/file_list.txt,$(TARGET_RECOVERY_OUT),$(INTERNAL_RECOVERYIMAGE_FILES)))
+
 else # BUILDING_RECOVERY_IMAGE
 RECOVERY_RESOURCE_ZIP :=
 endif # BUILDING_RECOVERY_IMAGE
@@ -2875,9 +2885,6 @@ endif
 ifneq ($(BOARD_NAND_SPARE_SIZE),)
 $(error MTD device is no longer supported and thus BOARD_NAND_SPARE_SIZE is deprecated.)
 endif
-
-recovery_intermediates := $(call intermediates-dir-for,PACKAGING,recovery)
-$(eval $(call write-partition-file-list,$(recovery_intermediates)/file_list.txt,$(TARGET_RECOVERY_OUT),$(INTERNAL_RECOVERYIMAGE_FILES)))
 
 
 # -----------------------------------------------------------------
@@ -4043,9 +4050,6 @@ UNMOUNTED_NOTICE_VENDOR_DEPS+= $(INSTALLED_CACHEIMAGE_TARGET)
 cacheimage-nodeps: | $(INTERNAL_USERIMAGES_DEPS) $(cacheimage_intermediates)/file_list.txt
 	$(build-cacheimage-target)
 
-else # BUILDING_CACHE_IMAGE
-# we need to ignore the broken cache link when doing the rsync
-IGNORE_CACHE_LINK := --exclude=cache
 endif # BUILDING_CACHE_IMAGE
 
 # -----------------------------------------------------------------
