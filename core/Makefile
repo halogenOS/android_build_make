@@ -198,6 +198,8 @@ $(1): $$(HOST_OUT_EXECUTABLES)/extra_install_zips_file_list $(foreach p,$(call r
 	$$(HOST_OUT_EXECUTABLES)/extra_install_zips_file_list $(2) $$(PRIVATE_EXTRA_INSTALL_ZIPS) >> $$@
 endef
 
+include $(BUILD_SYSTEM)/ramdisk_file_lists.mk
+
 # -----------------------------------------------------------------
 # Returns the max allowed size for an image suitable for hash verification
 # (e.g., boot.img, recovery.img, etc).
@@ -723,6 +725,9 @@ $(foreach kmd,$(BOARD_KERNEL_MODULE_DIRS), \
     $(eval ALL_DEFAULT_INSTALLED_MODULES += $(call build-recovery-as-boot-load,$(kmd))),\
     $(eval ALL_DEFAULT_INSTALLED_MODULES += $(call build-image-kernel-modules-dir,GENERIC_RAMDISK,$(TARGET_RAMDISK_OUT),,modules.load,$(GENERIC_RAMDISK_STRIPPED_MODULE_STAGING_DIR),$(kmd)))))
 
+$(foreach f,$(BOARD_VENDOR_RAMDISK_FRAGMENTS),$(if $(BOARD_VENDOR_RAMDISK_FRAGMENT.$(f).PREBUILT),, \
+  $(eval $(call write-ramdisk-file-list,$(VENDOR_RAMDISK_FRAGMENT.$(f).STAGING_DIR),$(VENDOR_RAMDISK_FRAGMENT.$(f).FILES)))))
+
 ifeq ($(BOARD_SYSTEM_KERNEL_MODULES),)
 ifneq ($(BOARD_SYSTEM_DLKM_SRC),)
 ifneq ($(wildcard $(BOARD_SYSTEM_DLKM_SRC)/*),)
@@ -1218,22 +1223,25 @@ endif
 endif # BOARD_PREBUILT_DTBOIMAGE_16KB
 
 
-ramdisk_intermediates :=$= $(call intermediates-dir-for,PACKAGING,ramdisk)
-$(eval $(call write-partition-file-list,$(ramdisk_intermediates)/file_list.txt,$(TARGET_RAMDISK_OUT),$(INTERNAL_RAMDISK_FILES)))
+# The mount points that init needs in the ramdisk.
+ramdisk_mount_points := debug_ramdisk dev metadata mnt proc second_stage_resources sys
+INTERNAL_RAMDISK_DIRS := $(addprefix $(TARGET_RAMDISK_OUT)/,$(ramdisk_mount_points))
+ifeq (true,$(BOARD_USES_GENERIC_KERNEL_IMAGE))
+INTERNAL_RAMDISK_DIRS += $(addprefix $(TARGET_RAMDISK_OUT)/first_stage_ramdisk/,$(ramdisk_mount_points))
+endif
+
+$(eval $(call write-ramdisk-file-list,$(TARGET_RAMDISK_OUT),$(INTERNAL_RAMDISK_FILES) $(INTERNAL_RAMDISK_DIRS)))
 
 # The value of RAMDISK_NODE_LIST is defined in system/core/rootdir/Android.bp.
 # This file contains /dev nodes description added to the generic ramdisk
 
 # We just build this directly to the install location.
 INSTALLED_RAMDISK_TARGET := $(BUILT_RAMDISK_TARGET)
-$(INSTALLED_RAMDISK_TARGET): PRIVATE_DIRS := debug_ramdisk dev metadata mnt proc second_stage_resources sys
-$(INSTALLED_RAMDISK_TARGET): $(MKBOOTFS) $(RAMDISK_NODE_LIST) $(INTERNAL_RAMDISK_FILES) $(INSTALLED_FILES_FILE_RAMDISK) | $(COMPRESSION_COMMAND_DEPS)
+$(INSTALLED_RAMDISK_TARGET): $(MKBOOTFS) $(RAMDISK_NODE_LIST) $(INTERNAL_RAMDISK_FILES) $(INSTALLED_FILES_FILE_RAMDISK)
+$(INSTALLED_RAMDISK_TARGET): $(call ramdisk-file-lists-for,$(TARGET_RAMDISK_OUT)) | $(COMPRESSION_COMMAND_DEPS)
 	$(call pretty,"Target ramdisk: $@")
-	$(hide) mkdir -p $(addprefix $(TARGET_RAMDISK_OUT)/,$(PRIVATE_DIRS))
-ifeq (true,$(BOARD_USES_GENERIC_KERNEL_IMAGE))
-	$(hide) mkdir -p $(addprefix $(TARGET_RAMDISK_OUT)/first_stage_ramdisk/,$(PRIVATE_DIRS))
-endif
-	$(hide) $(MKBOOTFS) -n $(RAMDISK_NODE_LIST) -d $(TARGET_OUT) $(TARGET_RAMDISK_OUT) | $(COMPRESSION_COMMAND) > $@
+	$(hide) mkdir -p $(INTERNAL_RAMDISK_DIRS)
+	$(call build-ramdisk-from-file-lists,$@,$(TARGET_RAMDISK_OUT),-n $(RAMDISK_NODE_LIST))
 
 $(call declare-1p-container,$(INSTALLED_RAMDISK_TARGET),)
 $(call declare-container-license-deps,$(INSTALLED_RAMDISK_TARGET),$(INTERNAL_RAMDISK_FILE),$(PRODUCT_OUT)/:/)
@@ -1241,9 +1249,10 @@ $(call declare-container-license-deps,$(INSTALLED_RAMDISK_TARGET),$(INTERNAL_RAM
 UNMOUNTED_NOTICE_VENDOR_DEPS += $(INSTALLED_RAMDISK_TARGET)
 
 .PHONY: ramdisk-nodeps
-ramdisk-nodeps: $(MKBOOTFS) | $(COMPRESSION_COMMAND_DEPS)
+ramdisk-nodeps: $(MKBOOTFS) | $(COMPRESSION_COMMAND_DEPS) $(call ramdisk-file-lists-for,$(TARGET_RAMDISK_OUT))
 	@echo "make $@: ignoring dependencies"
-	$(hide) $(MKBOOTFS) -d $(TARGET_OUT) $(TARGET_RAMDISK_OUT) | $(COMPRESSION_COMMAND) > $(INSTALLED_RAMDISK_TARGET)
+	$(hide) mkdir -p $(INTERNAL_RAMDISK_DIRS)
+	$(call build-ramdisk-from-file-lists,$(INSTALLED_RAMDISK_TARGET),$(TARGET_RAMDISK_OUT))
 
 endif # BUILDING_RAMDISK_IMAGE
 
@@ -1649,20 +1658,21 @@ INTERNAL_VENDOR_RAMDISK_FILES := $(filter $(TARGET_VENDOR_RAMDISK_OUT)/%, \
     $(ALL_DEFAULT_INSTALLED_MODULES))
 
 INTERNAL_VENDOR_RAMDISK_TARGET := $(call intermediates-dir-for,PACKAGING,vendor_boot)/vendor_ramdisk.cpio$(RAMDISK_EXT)
-vendor_ramdisk_intermediates :=$= $(call intermediates-dir-for,PACKAGING,vendor_ramdisk)
-$(eval $(call write-partition-file-list,$(vendor_ramdisk_intermediates)/file_list.txt,$(TARGET_VENDOR_RAMDISK_OUT),$(INTERNAL_VENDOR_RAMDISK_FILES)))
+$(eval $(call write-ramdisk-file-list,$(TARGET_VENDOR_RAMDISK_OUT),$(INTERNAL_VENDOR_RAMDISK_FILES)))
 
 # Exclude recovery files in the default vendor ramdisk if including a standalone
 # recovery ramdisk in vendor_boot.
 ifeq (true,$(BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT))
 ifneq (true,$(BOARD_INCLUDE_RECOVERY_RAMDISK_IN_VENDOR_BOOT))
 $(INTERNAL_VENDOR_RAMDISK_TARGET): $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP)
+$(INTERNAL_VENDOR_RAMDISK_TARGET): $(call ramdisk-file-lists-for,$(TARGET_RECOVERY_ROOT_OUT))
 $(INTERNAL_VENDOR_RAMDISK_TARGET): PRIVATE_ADDITIONAL_DIR := $(TARGET_RECOVERY_ROOT_OUT)
 endif
 endif
 
-$(INTERNAL_VENDOR_RAMDISK_TARGET): $(MKBOOTFS) $(INTERNAL_VENDOR_RAMDISK_FILES) | $(COMPRESSION_COMMAND_DEPS)
-	$(MKBOOTFS) -d $(TARGET_OUT) $(TARGET_VENDOR_RAMDISK_OUT) $(PRIVATE_ADDITIONAL_DIR) | $(COMPRESSION_COMMAND) > $@
+$(INTERNAL_VENDOR_RAMDISK_TARGET): $(MKBOOTFS) $(INTERNAL_VENDOR_RAMDISK_FILES)
+$(INTERNAL_VENDOR_RAMDISK_TARGET): $(call ramdisk-file-lists-for,$(TARGET_VENDOR_RAMDISK_OUT)) | $(COMPRESSION_COMMAND_DEPS)
+	$(call build-ramdisk-from-file-lists,$@,$(TARGET_VENDOR_RAMDISK_OUT) $(PRIVATE_ADDITIONAL_DIR))
 
 INSTALLED_VENDOR_RAMDISK_TARGET := $(PRODUCT_OUT)/vendor_ramdisk.img
 $(INSTALLED_VENDOR_RAMDISK_TARGET): $(INTERNAL_VENDOR_RAMDISK_TARGET)
@@ -1717,8 +1727,8 @@ endif
 # $(2): Staging dir to be compressed
 # $(3): Build dependencies
 define build-vendor-ramdisk-fragment-target
-$(1): $(3) $(MKBOOTFS) | $(COMPRESSION_COMMAND_DEPS)
-	$(MKBOOTFS) -d $(TARGET_OUT) $(2) | $(COMPRESSION_COMMAND) > $$@
+$(1): $(3) $(MKBOOTFS) $(call ramdisk-file-lists-for,$(2)) | $(COMPRESSION_COMMAND_DEPS)
+	$$(call build-ramdisk-from-file-lists,$$@,$(2))
 endef
 
 # $(1): Ramdisk name
@@ -1810,10 +1820,12 @@ INTERNAL_VENDOR_KERNEL_RAMDISK_FILES := $(filter $(TARGET_VENDOR_KERNEL_RAMDISK_
     $(ALL_DEFAULT_INSTALLED_MODULES))
 
 INTERNAL_VENDOR_KERNEL_RAMDISK_TARGET := $(call intermediates-dir-for,PACKAGING,vendor_kernel_boot)/vendor_kernel_ramdisk.cpio$(RAMDISK_EXT)
+$(eval $(call write-ramdisk-file-list,$(TARGET_VENDOR_KERNEL_RAMDISK_OUT),$(INTERNAL_VENDOR_KERNEL_RAMDISK_FILES)))
 
-$(INTERNAL_VENDOR_KERNEL_RAMDISK_TARGET): $(MKBOOTFS) $(INTERNAL_VENDOR_KERNEL_RAMDISK_FILES) | $(COMPRESSION_COMMAND_DEPS)
+$(INTERNAL_VENDOR_KERNEL_RAMDISK_TARGET): $(MKBOOTFS) $(INTERNAL_VENDOR_KERNEL_RAMDISK_FILES)
+$(INTERNAL_VENDOR_KERNEL_RAMDISK_TARGET): $(call ramdisk-file-lists-for,$(TARGET_VENDOR_KERNEL_RAMDISK_OUT)) | $(COMPRESSION_COMMAND_DEPS)
 	$(hide) : $(words $(INTERNAL_VENDOR_KERNEL_RAMDISK_FILES))
-	$(MKBOOTFS) -d $(TARGET_OUT) $(TARGET_VENDOR_KERNEL_RAMDISK_OUT) | $(COMPRESSION_COMMAND) > $@
+	$(call build-ramdisk-from-file-lists,$@,$(TARGET_VENDOR_KERNEL_RAMDISK_OUT))
 
 INSTALLED_VENDOR_KERNEL_RAMDISK_TARGET := $(PRODUCT_OUT)/vendor_kernel_ramdisk.img
 $(INSTALLED_VENDOR_KERNEL_RAMDISK_TARGET): $(INTERNAL_VENDOR_KERNEL_RAMDISK_TARGET)
@@ -2490,11 +2502,11 @@ root_files_left_out_of_recovery := sdcard $(if $(BUILDING_CACHE_IMAGE),,cache) \
     $(patsubst $(TARGET_RECOVERY_ROOT_OUT)/%,%,$(recovery_sepolicy)) \
     $(filter-out init.recovery.%.rc,$(filter init%.rc,$(foreach f,$(INTERNAL_ROOT_FILES), \
       $(if $(filter $(TARGET_ROOT_OUT)/,$(dir $(f))),$(notdir $(f))))))
-recovery_files_from_root := $(filter-out \
+root_files_copied_to_recovery := $(filter-out \
     $(foreach f,$(root_files_left_out_of_recovery),$(TARGET_ROOT_OUT)/$(f) $(TARGET_ROOT_OUT)/$(f)/%), \
-    $(INTERNAL_ROOT_FILES))
-recovery_files_from_root_list := $(recovery_intermediates)/files_from_root.txt
-$(eval $(call write-partition-file-list,$(recovery_files_from_root_list),$(TARGET_ROOT_OUT),$(recovery_files_from_root)))
+    $(INTERNAL_ROOT_FILES) $(ALL_ROOTDIR_DIRS))
+root_files_copied_to_recovery_list := $(recovery_intermediates)/root_files_copied_to_recovery.txt
+$(eval $(call write-partition-file-list,$(root_files_copied_to_recovery_list),$(TARGET_ROOT_OUT),$(root_files_copied_to_recovery)))
 
 # if building multiple boot images from multiple kernels, use the first kernel listed
 # for the recovery image
@@ -2630,6 +2642,20 @@ recovery_wipe := $(TARGET_RECOVERY_WIPE)
 else
 recovery_wipe :=
 endif
+
+# Source:destination pairs of the files copied into the recovery root, in copy order: a later
+# pair replaces the file of an earlier one with the same destination.
+recovery_root_file_copies := \
+    $(foreach f,$(filter $(recovery_resources_common)/%,$(recovery_resource_deps)), \
+      $(f):$(patsubst $(recovery_resources_common)/%,$(TARGET_RECOVERY_ROOT_OUT)/res/%,$(f))) \
+    $(foreach f,$(generated_recovery_text_files),$(f):$(TARGET_RECOVERY_ROOT_OUT)/res/images/$(notdir $(f))) \
+    $(recovery_font):$(TARGET_RECOVERY_ROOT_OUT)/res/images/font.png \
+    $(foreach item,$(patsubst %/,%,$(TARGET_PRIVATE_RES_DIRS)), \
+      $(foreach f,$(filter $(item)/%,$(recovery_resource_deps)), \
+        $(f):$(patsubst $(item)/%,$(TARGET_RECOVERY_ROOT_OUT)/$(notdir $(item))/%,$(f)))) \
+    $(foreach f,$(recovery_fstab),$(f):$(TARGET_RECOVERY_ROOT_OUT)/system/etc/recovery.fstab) \
+    $(foreach f,$(strip $(recovery_wipe)),$(f):$(TARGET_RECOVERY_ROOT_OUT)/system/etc/recovery.wipe)
+recovery_root_copied_files := $(foreach p,$(recovery_root_file_copies),$(call word-colon,2,$(p)))
 
 # Traditionally with non-A/B OTA we have:
 #   boot.img + recovery-from-boot.p + recovery-resource.dat = recovery.img.
@@ -2772,34 +2798,25 @@ $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP): $(MKBOOTFS) $(COMPRESSION_COMMAND_
 	    $(INSTALLED_RECOVERY_RAMDISK_BUILD_PROP_TARGET) \
 	    $(recovery_resource_deps) \
 	    $(recovery_fstab) \
-	    $(recovery_files_from_root_list)
+	    $(root_files_copied_to_recovery_list)
 	# Making recovery image
 	mkdir -p $(TARGET_RECOVERY_OUT)
 	mkdir -p $(TARGET_RECOVERY_ROOT_OUT)/sdcard $(TARGET_RECOVERY_ROOT_OUT)/tmp
 	# Copying baseline ramdisk...
 	# Use rsync because "cp -Rf" fails to overwrite broken symlinks on Mac.
-	rsync -a --files-from=$(recovery_files_from_root_list) $(TARGET_ROOT_OUT)/ $(TARGET_RECOVERY_ROOT_OUT)/
+	rsync -a --files-from=$(root_files_copied_to_recovery_list) $(TARGET_ROOT_OUT)/ $(TARGET_RECOVERY_ROOT_OUT)/
 	# Modifying ramdisk contents...
 	ln -sf /system/bin/init $(TARGET_RECOVERY_ROOT_OUT)/init
-	mkdir -p $(TARGET_RECOVERY_ROOT_OUT)/res
-	rm -rf $(TARGET_RECOVERY_ROOT_OUT)/res/*
-	cp -rf $(recovery_resources_common)/* $(TARGET_RECOVERY_ROOT_OUT)/res
-	$(foreach recovery_text_file,$(generated_recovery_text_files), \
-	  cp -rf $(recovery_text_file) $(TARGET_RECOVERY_ROOT_OUT)/res/images/ &&) true
-	cp -f $(recovery_font) $(TARGET_RECOVERY_ROOT_OUT)/res/images/font.png
-	$(foreach item,$(TARGET_PRIVATE_RES_DIRS), \
-	  cp -rf $(item) $(TARGET_RECOVERY_ROOT_OUT)/$(newline))
-	$(foreach item,$(recovery_fstab), \
-	  cp -f $(item) $(TARGET_RECOVERY_ROOT_OUT)/system/etc/recovery.fstab)
-	$(if $(strip $(recovery_wipe)), \
-	  cp -f $(recovery_wipe) $(TARGET_RECOVERY_ROOT_OUT)/system/etc/recovery.wipe)
+	rm -rf $(TARGET_RECOVERY_ROOT_OUT)/res
+	mkdir -p $(sort $(dir $(recovery_root_copied_files)))
+	$(foreach p,$(recovery_root_file_copies),cp -f $(call word-colon,1,$(p)) $(call word-colon,2,$(p))$(newline))
 	ln -sf prop.default $(TARGET_RECOVERY_ROOT_OUT)/default.prop
 	# Silence warnings in first_stage_console.
 	touch $(TARGET_RECOVERY_ROOT_OUT)/linkerconfig/ld.config.txt
 	$(hide) touch $@
 
-$(recovery_ramdisk): $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP)
-	$(MKBOOTFS) -d $(TARGET_OUT) $(TARGET_RECOVERY_ROOT_OUT) | $(COMPRESSION_COMMAND) > $(recovery_ramdisk)
+$(recovery_ramdisk): $(INTERNAL_RECOVERY_RAMDISK_FILES_TIMESTAMP) $(call ramdisk-file-lists-for,$(TARGET_RECOVERY_ROOT_OUT))
+	$(call build-ramdisk-from-file-lists,$(recovery_ramdisk),$(TARGET_RECOVERY_ROOT_OUT))
 
 # $(1): output file
 # $(2): optional kernel file
@@ -2869,7 +2886,15 @@ recoveryimage-nodeps:
 	$(call build-recoveryimage-target, $(INSTALLED_RECOVERYIMAGE_TARGET), \
 	  $(if $(filter true, $(BOARD_EXCLUDE_KERNEL_FROM_RECOVERY_IMAGE)),, $(recovery_kernel)))
 
-$(eval $(call write-partition-file-list,$(recovery_intermediates)/file_list.txt,$(TARGET_RECOVERY_OUT),$(INTERNAL_RECOVERYIMAGE_FILES)))
+recovery_root_files := \
+    $(INTERNAL_RECOVERYIMAGE_FILES) \
+    $(recovery_sepolicy) \
+    $(INSTALLED_RECOVERY_BUILD_PROP_TARGET) \
+    $(INSTALLED_RECOVERY_RAMDISK_BUILD_PROP_TARGET) \
+    $(patsubst $(TARGET_ROOT_OUT)/%,$(TARGET_RECOVERY_ROOT_OUT)/%,$(root_files_copied_to_recovery)) \
+    $(addprefix $(TARGET_RECOVERY_ROOT_OUT)/,sdcard tmp init default.prop linkerconfig/ld.config.txt) \
+    $(recovery_root_copied_files)
+$(eval $(call write-ramdisk-file-list,$(TARGET_RECOVERY_ROOT_OUT),$(recovery_root_files)))
 
 else # BUILDING_RECOVERY_IMAGE
 RECOVERY_RESOURCE_ZIP :=
@@ -2913,6 +2938,8 @@ endif # BOARD_USES_RECOVERY_AS_BOOT != true
 
 INTERNAL_DEBUG_RAMDISK_SRC_DIRS += $(TARGET_DEBUG_RAMDISK_OUT)
 INTERNAL_DEBUG_RAMDISK_SRC_DEPS := $(INTERNAL_DEBUG_RAMDISK_SRC_RAMDISK_TARGET) $(INTERNAL_DEBUG_RAMDISK_FILES)
+INTERNAL_DEBUG_RAMDISK_FORCE_DEBUGGABLE := $(TARGET_DEBUG_RAMDISK_OUT)/force_debuggable
+$(eval $(call write-ramdisk-file-list,$(TARGET_DEBUG_RAMDISK_OUT),$(INTERNAL_DEBUG_RAMDISK_FILES) $(INTERNAL_DEBUG_RAMDISK_FORCE_DEBUGGABLE)))
 
 # INSTALLED_FILES_FILE_DEBUG_RAMDISK would ensure TARGET_DEBUG_RAMDISK_OUT is created.
 INSTALLED_FILES_FILE_DEBUG_RAMDISK := $(PRODUCT_OUT)/installed-files-ramdisk-debug.txt
@@ -2923,7 +2950,7 @@ $(INSTALLED_FILES_FILE_DEBUG_RAMDISK): $(FILESLIST) $(FILESLIST_UTIL)
 	@echo "Installed file list: $@"
 	$(hide) rm -f $@
 	$(hide) mkdir -p $(dir $@) $(TARGET_DEBUG_RAMDISK_OUT)
-	touch $(TARGET_DEBUG_RAMDISK_OUT)/force_debuggable
+	touch $(INTERNAL_DEBUG_RAMDISK_FORCE_DEBUGGABLE)
 	$(FILESLIST) $(INTERNAL_DEBUG_RAMDISK_SRC_DIRS) > $(@:.txt=.json)
 	$(FILESLIST_UTIL) -c $(@:.txt=.json) > $@
 
@@ -2939,12 +2966,12 @@ ifdef BUILDING_DEBUG_BOOT_IMAGE
 # and property files to allow adb root, if the device is unlocked.
 INSTALLED_DEBUG_RAMDISK_TARGET := $(PRODUCT_OUT)/ramdisk-debug.img
 
-$(INSTALLED_DEBUG_RAMDISK_TARGET): $(INSTALLED_FILES_FILE_DEBUG_RAMDISK)
+$(INSTALLED_DEBUG_RAMDISK_TARGET): $(INSTALLED_FILES_FILE_DEBUG_RAMDISK) $(call ramdisk-file-lists-for,$(INTERNAL_DEBUG_RAMDISK_SRC_DIRS))
 $(INSTALLED_DEBUG_RAMDISK_TARGET): $(MKBOOTFS) | $(COMPRESSION_COMMAND_DEPS)
 	@echo "Target debug ramdisk: $@"
 	$(hide) rm -f $@
 	$(hide) mkdir -p $(dir $@)
-	$(MKBOOTFS) -d $(TARGET_OUT) $(INTERNAL_DEBUG_RAMDISK_SRC_DIRS) | $(COMPRESSION_COMMAND) > $@
+	$(call build-ramdisk-from-file-lists,$@,$(INTERNAL_DEBUG_RAMDISK_SRC_DIRS))
 
 $(call declare-1p-container,$(INSTALLED_DEBUG_RAMDISK_TARGET),)
 $(call declare-container-license-deps,$(INSTALLED_DEBUG_RAMDISK_TARGET),$(INSTALLED_RAMDISK_TARGET),$(PRODUCT_OUT)/:/)
@@ -2952,11 +2979,11 @@ $(call declare-container-license-deps,$(INSTALLED_DEBUG_RAMDISK_TARGET),$(INSTAL
 UNMOUNTED_NOTICE_VENDOR_DEPS+= $(INSTALLED_DEBUG_RAMDISK_TARGET)
 
 .PHONY: ramdisk_debug-nodeps
-ramdisk_debug-nodeps: $(MKBOOTFS) | $(COMPRESSION_COMMAND_DEPS)
+ramdisk_debug-nodeps: $(MKBOOTFS) | $(COMPRESSION_COMMAND_DEPS) $(call ramdisk-file-lists-for,$(INTERNAL_DEBUG_RAMDISK_SRC_DIRS))
 	@echo "make $@: ignoring dependencies"
 	$(hide) rm -f $(INSTALLED_DEBUG_RAMDISK_TARGET)
 	$(hide) mkdir -p $(dir $(INSTALLED_DEBUG_RAMDISK_TARGET)) $(INTERNAL_DEBUG_RAMDISK_SRC_DIRS)
-	$(MKBOOTFS) -d $(TARGET_OUT) $(INTERNAL_DEBUG_RAMDISK_SRC_DIRS) | $(COMPRESSION_COMMAND) > $(INSTALLED_DEBUG_RAMDISK_TARGET)
+	$(call build-ramdisk-from-file-lists,$(INSTALLED_DEBUG_RAMDISK_TARGET),$(INTERNAL_DEBUG_RAMDISK_SRC_DIRS))
 
 # -----------------------------------------------------------------
 # the boot-debug.img, which is the kernel plus ramdisk-debug.img
@@ -3033,6 +3060,7 @@ ifdef BUILDING_DEBUG_VENDOR_BOOT_IMAGE
 
 INTERNAL_VENDOR_DEBUG_RAMDISK_FILES := $(filter $(TARGET_VENDOR_DEBUG_RAMDISK_OUT)/%, \
     $(ALL_DEFAULT_INSTALLED_MODULES))
+$(eval $(call write-ramdisk-file-list,$(TARGET_VENDOR_DEBUG_RAMDISK_OUT),$(INTERNAL_VENDOR_DEBUG_RAMDISK_FILES)))
 
 # The debug vendor ramdisk combines vendor ramdisk and debug ramdisk.
 INTERNAL_DEBUG_VENDOR_RAMDISK_SRC_DIRS := $(TARGET_VENDOR_RAMDISK_OUT)
@@ -3068,10 +3096,11 @@ $(call declare-0p-target,$(INSTALLED_FILES_JSON_VENDOR_DEBUG_RAMDISK))
 INTERNAL_VENDOR_DEBUG_RAMDISK_TARGET := $(call intermediates-dir-for,PACKAGING,vendor_boot-debug)/vendor_ramdisk-debug.cpio$(RAMDISK_EXT)
 
 $(INTERNAL_VENDOR_DEBUG_RAMDISK_TARGET): $(INSTALLED_FILES_FILE_VENDOR_DEBUG_RAMDISK)
+$(INTERNAL_VENDOR_DEBUG_RAMDISK_TARGET): $(call ramdisk-file-lists-for,$(INTERNAL_DEBUG_VENDOR_RAMDISK_SRC_DIRS))
 $(INTERNAL_VENDOR_DEBUG_RAMDISK_TARGET): $(MKBOOTFS) | $(COMPRESSION_COMMAND_DEPS)
 	$(hide) rm -f $@
 	$(hide) mkdir -p $(dir $@)
-	$(MKBOOTFS) -d $(TARGET_OUT) $(INTERNAL_DEBUG_VENDOR_RAMDISK_SRC_DIRS) | $(COMPRESSION_COMMAND) > $@
+	$(call build-ramdisk-from-file-lists,$@,$(INTERNAL_DEBUG_VENDOR_RAMDISK_SRC_DIRS))
 
 INSTALLED_VENDOR_DEBUG_RAMDISK_TARGET := $(PRODUCT_OUT)/vendor_ramdisk-debug.img
 $(INSTALLED_VENDOR_DEBUG_RAMDISK_TARGET): $(INTERNAL_VENDOR_DEBUG_RAMDISK_TARGET)
@@ -3133,6 +3162,7 @@ INSTALLED_FILES_OUTSIDE_IMAGES := $(filter-out $(TARGET_TEST_HARNESS_RAMDISK_OUT
 INTERNAL_TEST_HARNESS_RAMDISK_FILES := $(filter $(TARGET_TEST_HARNESS_RAMDISK_OUT)/%, \
     $(INTERNAL_TEST_HARNESS_RAMDISK_ADB_DEBUG_PROP_TARGET) \
     $(ALL_DEFAULT_INSTALLED_MODULES))
+$(eval $(call write-ramdisk-file-list,$(TARGET_TEST_HARNESS_RAMDISK_OUT),$(INTERNAL_TEST_HARNESS_RAMDISK_FILES)))
 
 # -----------------------------------------------------------------
 # vendor_boot_recovery_media.img and recovery_media.img (installer bundle)
@@ -3279,11 +3309,12 @@ ifdef BUILDING_DEBUG_BOOT_IMAGE
 INSTALLED_TEST_HARNESS_RAMDISK_TARGET := $(PRODUCT_OUT)/ramdisk-test-harness.img
 
 $(INSTALLED_TEST_HARNESS_RAMDISK_TARGET): $(INTERNAL_TEST_HARNESS_RAMDISK_SRC_DEPS)
+$(INSTALLED_TEST_HARNESS_RAMDISK_TARGET): $(call ramdisk-file-lists-for,$(INTERNAL_TEST_HARNESS_RAMDISK_SRC_DIRS))
 $(INSTALLED_TEST_HARNESS_RAMDISK_TARGET): $(MKBOOTFS) | $(COMPRESSION_COMMAND_DEPS)
 	@echo "Target test harness ramdisk: $@"
 	$(hide) rm -f $@
 	$(hide) mkdir -p $(dir $@)
-	$(MKBOOTFS) -d $(TARGET_OUT) $(INTERNAL_TEST_HARNESS_RAMDISK_SRC_DIRS) | $(COMPRESSION_COMMAND) > $@
+	$(call build-ramdisk-from-file-lists,$@,$(INTERNAL_TEST_HARNESS_RAMDISK_SRC_DIRS))
 
 $(call declare-1p-container,$(INSTALLED_TEST_HARNESS_RAMDISK_TARGET),)
 $(call declare-container-license-deps,$(INSTALLED_TEST_HARNESS_RAMDISK_TARGET),$(INTERNAL_TEST_HARNESS_RAMDISK_SRC_DEPS),$(PRODUCT_OUT)/:/)
@@ -3291,11 +3322,11 @@ $(call declare-container-license-deps,$(INSTALLED_TEST_HARNESS_RAMDISK_TARGET),$
 UNMOUNTED_NOTICE_VENDOR_DEPS+= $(INSTALLED_TEST_HARNESS_RAMDISK_TARGET)
 
 .PHONY: ramdisk_test_harness-nodeps
-ramdisk_test_harness-nodeps: $(MKBOOTFS) | $(COMPRESSION_COMMAND_DEPS)
+ramdisk_test_harness-nodeps: $(MKBOOTFS) | $(COMPRESSION_COMMAND_DEPS) $(call ramdisk-file-lists-for,$(INTERNAL_TEST_HARNESS_RAMDISK_SRC_DIRS))
 	@echo "make $@: ignoring dependencies"
 	$(hide) rm -f $(INSTALLED_TEST_HARNESS_RAMDISK_TARGET)
 	$(hide) mkdir -p $(dir $(INSTALLED_TEST_HARNESS_RAMDISK_TARGET)) $(INTERNAL_TEST_HARNESS_RAMDISK_SRC_DIRS)
-	$(MKBOOTFS) -d $(TARGET_OUT) $(INTERNAL_TEST_HARNESS_RAMDISK_SRC_DIRS) | $(COMPRESSION_COMMAND) > $(INSTALLED_TEST_HARNESS_RAMDISK_TARGET)
+	$(call build-ramdisk-from-file-lists,$(INSTALLED_TEST_HARNESS_RAMDISK_TARGET),$(INTERNAL_TEST_HARNESS_RAMDISK_SRC_DIRS))
 
 # -----------------------------------------------------------------
 # the boot-test-harness.img, which is the kernel plus ramdisk-test-harness.img
@@ -3360,10 +3391,11 @@ INTERNAL_TEST_HARNESS_VENDOR_RAMDISK_SRC_DIRS := $(INTERNAL_DEBUG_VENDOR_RAMDISK
 INTERNAL_TEST_HARNESS_VENDOR_RAMDISK_SRC_DEPS := $(INSTALLED_FILES_FILE_VENDOR_DEBUG_RAMDISK) $(INTERNAL_TEST_HARNESS_RAMDISK_FILES)
 
 $(INTERNAL_VENDOR_TEST_HARNESS_RAMDISK_TARGET): $(INTERNAL_TEST_HARNESS_VENDOR_RAMDISK_SRC_DEPS)
+$(INTERNAL_VENDOR_TEST_HARNESS_RAMDISK_TARGET): $(call ramdisk-file-lists-for,$(INTERNAL_TEST_HARNESS_VENDOR_RAMDISK_SRC_DIRS))
 $(INTERNAL_VENDOR_TEST_HARNESS_RAMDISK_TARGET): $(MKBOOTFS) | $(COMPRESSION_COMMAND_DEPS)
 	$(hide) rm -f $@
 	$(hide) mkdir -p $(dir $@)
-	$(MKBOOTFS) -d $(TARGET_OUT) $(INTERNAL_TEST_HARNESS_VENDOR_RAMDISK_SRC_DIRS) | $(COMPRESSION_COMMAND) > $@
+	$(call build-ramdisk-from-file-lists,$@,$(INTERNAL_TEST_HARNESS_VENDOR_RAMDISK_SRC_DIRS))
 
 INSTALLED_VENDOR_TEST_HARNESS_RAMDISK_TARGET := $(PRODUCT_OUT)/vendor_ramdisk-test-harness.img
 $(INSTALLED_VENDOR_TEST_HARNESS_RAMDISK_TARGET): $(INTERNAL_VENDOR_TEST_HARNESS_RAMDISK_TARGET)
