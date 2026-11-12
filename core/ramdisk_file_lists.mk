@@ -33,14 +33,11 @@ define ramdisk-listed-files-dir-for
 $(call ramdisk-listed-files-root,$(1))/$(patsubst $(PRODUCT_OUT)/%,%,$(2))
 endef
 
-# A listed directory is created empty, and a listed file that is missing fails the copy.
-#
 # Arguments:
 #   $(1): Staging directory
 #   $(2): Directory to create with hard links to the listed files
 define link-listed-ramdisk-files
-mkdir -p $(2)
-rsync -a --link-dest=$(abspath $(1)) --files-from=$(call ramdisk-file-lists-for,$(1)) $(1)/ $(2)/
+$(call copy-listed-files,$(1),$(call ramdisk-file-lists-for,$(1)),$(2),$(1))
 endef
 
 # Arguments:

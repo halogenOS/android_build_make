@@ -198,6 +198,18 @@ $(1): $$(HOST_OUT_EXECUTABLES)/extra_install_zips_file_list $(foreach p,$(call r
 	$$(HOST_OUT_EXECUTABLES)/extra_install_zips_file_list $(2) $$(PRIVATE_EXTRA_INSTALL_ZIPS) >> $$@
 endef
 
+# Copies the files listed for a staging directory. A listed directory is created empty. A listed
+# file that is missing fails the copy.
+#
+# Arguments:
+#   $(1): The staging directory
+#   $(2): The file list for the staging directory, written by write-partition-file-list
+#   $(3): Directory to copy the listed files into
+#   $(4): Optional directory to hard-link unchanged files from instead of copying them
+define copy-listed-files
+mkdir -p $(3) && rsync -a $(if $(4),--link-dest=$(abspath $(4))) --files-from=$(2) $(1)/ $(3)/
+endef
+
 include $(BUILD_SYSTEM)/ramdisk_file_lists.mk
 
 # -----------------------------------------------------------------
