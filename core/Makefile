@@ -1053,6 +1053,9 @@ INSTALLED_FILES_OUTSIDE_IMAGES := $(filter-out $(TARGET_ROOT_OUT)/%, $(INSTALLED
 INTERNAL_ROOT_FILES := $(filter $(TARGET_ROOT_OUT)/%, \
 	$(ALL_DEFAULT_INSTALLED_MODULES))
 
+root_files_and_dirs := $(INTERNAL_ROOT_FILES) $(ALL_ROOTDIR_DIRS)
+root_file_list := $(call intermediates-dir-for,PACKAGING,root)/file_list.txt
+$(eval $(call write-partition-file-list,$(root_file_list),$(TARGET_ROOT_OUT),$(root_files_and_dirs)))
 
 INSTALLED_FILES_FILE_ROOT := $(PRODUCT_OUT)/installed-files-root.txt
 INSTALLED_FILES_JSON_ROOT := $(INSTALLED_FILES_FILE_ROOT:.txt=.json)
@@ -2518,7 +2521,7 @@ root_files_left_out_of_recovery := sdcard $(if $(BUILDING_CACHE_IMAGE),,cache) \
       $(if $(filter $(TARGET_ROOT_OUT)/,$(dir $(f))),$(notdir $(f))))))
 root_files_copied_to_recovery := $(filter-out \
     $(foreach f,$(root_files_left_out_of_recovery),$(TARGET_ROOT_OUT)/$(f) $(TARGET_ROOT_OUT)/$(f)/%), \
-    $(INTERNAL_ROOT_FILES) $(ALL_ROOTDIR_DIRS))
+    $(root_files_and_dirs))
 root_files_copied_to_recovery_list := $(recovery_intermediates)/root_files_copied_to_recovery.txt
 $(eval $(call write-partition-file-list,$(root_files_copied_to_recovery_list),$(TARGET_ROOT_OUT),$(root_files_copied_to_recovery)))
 
@@ -6397,14 +6400,35 @@ ifneq ($(SOONG_DEFINED_SYSTEM_IMAGE_PATH),)
   $(BUILT_TARGET_FILES_DIR): $(SOONG_DEFINED_SYSTEM_IMAGE_PATH)
 endif
 
+# Copies the files listed for a staging directory, so a file left in the directory by another
+# build type or product does not go into target-files. The files are copied. They are not
+# hard-linked, because set_release_tags rewrites build.prop files of target-files in place, and a
+# hard link would pass that write to the staging file.
+#
+# $(1): Directory to copy
+# $(2): File list for the directory, written by write-partition-file-list
+# $(3): Location to copy it to
+# An empty file list skips the copy, so $(3) is not created.
+define package_files-copy-root
+  if [ -s "$(strip $(2))" ]; then \
+    $(call copy-listed-files,$(strip $(1)),$(strip $(2)),$(strip $(3))); \
+  fi
+endef
+
+# $(1): Ramdisk staging directory to copy
+# $(2): Location to copy it to
+define package_files-copy-ramdisk
+$(call package_files-copy-root,$(1),$(call ramdisk-file-lists-for,$(1)),$(2))
+endef
+
+# Copies a staging directory whole. Use it only for a directory emptied before every build by the
+# rule that fills it, like the staging directory of the Soong-defined system image. A missing
+# directory fails the copy.
+#
 # $(1): Directory to copy
 # $(2): Location to copy it to
-# The "ls -A" is to skip if $(1) is empty.
-define package_files-copy-root
-  if [ -d "$(strip $(1))" -a "$$(ls -A $(1))" ]; then \
-    mkdir -p $(2) && \
-    $(ACP) -rd $(strip $(1))/. $(strip $(2))/; \
-  fi
+define package_files-copy-whole-root
+  mkdir -p $(2) && $(ACP) -rd $(strip $(1))/. $(strip $(2))/
 endef
 
 built_ota_tools :=
@@ -6584,6 +6608,7 @@ $(foreach image_type,INIT_BOOT BOOT VENDOR_BOOT VENDOR_KERNEL_BOOT SYSTEM VENDOR
 # image.
 ifdef BUILDING_SYSTEM_IMAGE
   $(BUILT_TARGET_FILES_DIR): $(FULL_SYSTEMIMAGE_DEPS)
+  $(BUILT_TARGET_FILES_DIR): $(systemimage_intermediates)/file_list.txt $(root_file_list)
   ifdef COPY_IMAGES_FOR_TARGET_FILES_ZIP
     $(BUILT_TARGET_FILES_DIR): $(BUILT_SYSTEMIMAGE)
   endif
@@ -6594,11 +6619,11 @@ else
 endif
 
 ifdef BUILDING_USERDATA_IMAGE
-  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_USERDATAIMAGE_FILES)
+  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_USERDATAIMAGE_FILES) $(userdataimage_intermediates)/file_list.txt
 endif
 
 ifdef BUILDING_SYSTEM_OTHER_IMAGE
-  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_SYSTEMOTHERIMAGE_FILES)
+  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_SYSTEMOTHERIMAGE_FILES) $(systemotherimage_intermediates)/file_list.txt
   ifdef COPY_IMAGES_FOR_TARGET_FILES_ZIP
     $(BUILT_TARGET_FILES_DIR): $(BUILT_SYSTEMOTHERIMAGE_TARGET)
   endif
@@ -6607,6 +6632,7 @@ endif
 ifdef BUILDING_VENDOR_BOOT_IMAGE
   $(BUILT_TARGET_FILES_DIR): $(INTERNAL_VENDOR_RAMDISK_FILES)
   $(BUILT_TARGET_FILES_DIR): $(INTERNAL_VENDOR_RAMDISK_FRAGMENT_TARGETS)
+  $(BUILT_TARGET_FILES_DIR): $(call ramdisk-file-lists-for,$(TARGET_VENDOR_RAMDISK_OUT))
   $(BUILT_TARGET_FILES_DIR): $(INTERNAL_VENDOR_BOOTCONFIG_TARGET)
   # The vendor ramdisk may be built from the recovery ramdisk.
   ifeq (true,$(BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT))
@@ -6633,6 +6659,7 @@ ifdef BUILDING_RECOVERY_IMAGE
     $(BUILT_TARGET_FILES_DIR): $(INSTALLED_RECOVERYIMAGE_TARGET)
   endif
   $(BUILT_TARGET_FILES_DIR): $(INTERNAL_RECOVERYIMAGE_FILES)
+  $(BUILT_TARGET_FILES_DIR): $(call ramdisk-file-lists-for,$(TARGET_RECOVERY_ROOT_OUT))
 endif
 
 # Conditionally depend on the image files if the image is being built so the
@@ -6640,7 +6667,7 @@ endif
 # if it is coming from a prebuilt.
 
 ifdef BUILDING_VENDOR_IMAGE
-  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_VENDORIMAGE_FILES)
+  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_VENDORIMAGE_FILES) $(vendorimage_intermediates)/file_list.txt
   ifdef COPY_IMAGES_FOR_TARGET_FILES_ZIP
     $(BUILT_TARGET_FILES_DIR): $(BUILT_VENDORIMAGE_TARGET)
   endif
@@ -6649,7 +6676,7 @@ else ifdef BOARD_PREBUILT_VENDORIMAGE
 endif
 
 ifdef BUILDING_PRODUCT_IMAGE
-  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_PRODUCTIMAGE_FILES)
+  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_PRODUCTIMAGE_FILES) $(productimage_intermediates)/file_list.txt
   ifdef COPY_IMAGES_FOR_TARGET_FILES_ZIP
     $(BUILT_TARGET_FILES_DIR): $(BUILT_PRODUCTIMAGE_TARGET)
   endif
@@ -6658,7 +6685,7 @@ else ifdef BOARD_PREBUILT_PRODUCTIMAGE
 endif
 
 ifdef BUILDING_SYSTEM_EXT_IMAGE
-  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_SYSTEM_EXTIMAGE_FILES)
+  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_SYSTEM_EXTIMAGE_FILES) $(system_extimage_intermediates)/file_list.txt
   ifdef COPY_IMAGES_FOR_TARGET_FILES_ZIP
     $(BUILT_TARGET_FILES_DIR): $(BUILT_SYSTEM_EXTIMAGE_TARGET)
   endif
@@ -6675,7 +6702,7 @@ ifneq (,$(INTERNAL_PREBUILT_BOOTIMAGE) $(filter true,$(BOARD_COPY_BOOT_IMAGE_TO_
 endif
 
 ifdef BUILDING_ODM_IMAGE
-  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_ODMIMAGE_FILES)
+  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_ODMIMAGE_FILES) $(odmimage_intermediates)/file_list.txt
   ifdef COPY_IMAGES_FOR_TARGET_FILES_ZIP
     $(BUILT_TARGET_FILES_DIR): $(BUILT_ODMIMAGE_TARGET)
   endif
@@ -6684,7 +6711,7 @@ else ifdef BOARD_PREBUILT_ODMIMAGE
 endif
 
 ifdef BUILDING_VENDOR_DLKM_IMAGE
-  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_VENDOR_DLKMIMAGE_FILES)
+  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_VENDOR_DLKMIMAGE_FILES) $(vendor_dlkmimage_intermediates)/file_list.txt
   ifdef COPY_IMAGES_FOR_TARGET_FILES_ZIP
     $(BUILT_TARGET_FILES_DIR): $(BUILT_VENDOR_DLKMIMAGE_TARGET)
   endif
@@ -6693,7 +6720,7 @@ else ifdef BOARD_PREBUILT_VENDOR_DLKMIMAGE
 endif
 
 ifdef BUILDING_ODM_DLKM_IMAGE
-  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_ODM_DLKMIMAGE_FILES)
+  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_ODM_DLKMIMAGE_FILES) $(odm_dlkmimage_intermediates)/file_list.txt
   ifdef COPY_IMAGES_FOR_TARGET_FILES_ZIP
     $(BUILT_TARGET_FILES_DIR): $(BUILT_ODM_DLKMIMAGE_TARGET)
   endif
@@ -6702,7 +6729,7 @@ else ifdef BOARD_PREBUILT_ODM_DLKMIMAGE
 endif
 
 ifdef BUILDING_SYSTEM_DLKM_IMAGE
-  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_SYSTEM_DLKMIMAGE_FILES)
+  $(BUILT_TARGET_FILES_DIR): $(INTERNAL_SYSTEM_DLKMIMAGE_FILES) $(system_dlkmimage_intermediates)/file_list.txt
   ifdef COPY_IMAGES_FOR_TARGET_FILES_ZIP
     $(BUILT_TARGET_FILES_DIR): $(BUILT_SYSTEM_DLKMIMAGE_TARGET)
   endif
@@ -6786,7 +6813,7 @@ ifneq (,$(INSTALLED_RECOVERYIMAGE_TARGET)$(filter true,$(BOARD_USES_RECOVERY_AS_
 # Exclude recovery files in the default vendor ramdisk if including a standalone
 # recovery ramdisk in vendor_boot.
 ifneq (true,$(BOARD_INCLUDE_RECOVERY_RAMDISK_IN_VENDOR_BOOT))
-	$(hide) $(call package_files-copy-root, \
+	$(hide) $(call package_files-copy-ramdisk, \
 	    $(TARGET_RECOVERY_ROOT_OUT),$(zip_root)/$(PRIVATE_RECOVERY_OUT)/RAMDISK)
 endif
 ifdef INSTALLED_KERNEL_TARGET
@@ -6830,8 +6857,10 @@ endif # INSTALLED_RECOVERYIMAGE_TARGET defined or BOARD_USES_RECOVERY_AS_BOOT is
 	$(hide) mkdir -p $(zip_root)/BOOT
 	@# If we are using recovery as boot, this is already done when processing recovery.
 ifneq ($(BOARD_USES_RECOVERY_AS_BOOT),true)
-	$(hide) $(call package_files-copy-root, \
+ifdef BUILDING_RAMDISK_IMAGE
+	$(hide) $(call package_files-copy-ramdisk, \
 	    $(TARGET_RAMDISK_OUT),$(zip_root)/BOOT/RAMDISK)
+endif
 ifdef INSTALLED_KERNEL_TARGET
 	$(hide) cp $(INSTALLED_KERNEL_TARGET) $(zip_root)/BOOT/
 endif
@@ -6858,8 +6887,10 @@ endif # BOARD_USES_RECOVERY_AS_BOOT not true
 	            cp $(t) $(zip_root)/RADIO/$(notdir $(t));)
 ifdef INSTALLED_VENDOR_BOOTIMAGE_TARGET
 	mkdir -p $(zip_root)/VENDOR_BOOT
-	$(call package_files-copy-root, \
+ifeq ($(BUILDING_VENDOR_BOOT_IMAGE),true)
+	$(call package_files-copy-ramdisk, \
 	    $(TARGET_VENDOR_RAMDISK_OUT),$(zip_root)/VENDOR_BOOT/RAMDISK)
+endif
 ifdef INSTALLED_DTBIMAGE_TARGET
 ifneq ($(BUILDING_VENDOR_KERNEL_BOOT_IMAGE),true)
 	cp $(INSTALLED_DTBIMAGE_TARGET) $(zip_root)/VENDOR_BOOT/dtb
@@ -6883,16 +6914,19 @@ ifdef INTERNAL_VENDOR_RAMDISK_FRAGMENTS
 	  $(eval prebuilt_ramdisk := $(BOARD_VENDOR_RAMDISK_FRAGMENT.$(vendor_ramdisk_fragment).PREBUILT)) \
 	  $(if $(prebuilt_ramdisk), \
 	    cp "$(prebuilt_ramdisk)" "$(zip_root)/VENDOR_BOOT/RAMDISK_FRAGMENTS/$(vendor_ramdisk_fragment)/prebuilt_ramdisk";, \
-	    $(call package_files-copy-root, \
-	      $(VENDOR_RAMDISK_FRAGMENT.$(vendor_ramdisk_fragment).STAGING_DIR), \
-	      $(zip_root)/VENDOR_BOOT/RAMDISK_FRAGMENTS/$(vendor_ramdisk_fragment)/RAMDISK); \
+	    $(if $(filter true,$(BUILDING_VENDOR_BOOT_IMAGE)), \
+	      $(call package_files-copy-ramdisk, \
+	        $(VENDOR_RAMDISK_FRAGMENT.$(vendor_ramdisk_fragment).STAGING_DIR), \
+	        $(zip_root)/VENDOR_BOOT/RAMDISK_FRAGMENTS/$(vendor_ramdisk_fragment)/RAMDISK);) \
 	  ))
 endif # INTERNAL_VENDOR_RAMDISK_FRAGMENTS != ""
 endif # INSTALLED_VENDOR_BOOTIMAGE_TARGET
 ifdef INSTALLED_VENDOR_KERNEL_BOOTIMAGE_TARGET
 	mkdir -p $(zip_root)/VENDOR_KERNEL_BOOT
-	$(call package_files-copy-root, \
+ifeq ($(BUILDING_VENDOR_KERNEL_BOOT_IMAGE),true)
+	$(call package_files-copy-ramdisk, \
 	    $(TARGET_VENDOR_KERNEL_RAMDISK_OUT),$(zip_root)/VENDOR_KERNEL_BOOT/RAMDISK)
+endif
 ifdef INSTALLED_DTBIMAGE_TARGET
 	cp $(INSTALLED_DTBIMAGE_TARGET) $(zip_root)/VENDOR_KERNEL_BOOT/dtb
 endif
@@ -6903,16 +6937,16 @@ endif # INSTALLED_VENDOR_BOOTIMAGE_TARGET
 ifdef BUILDING_SYSTEM_IMAGE
 	@# Contents of the system image
 ifneq ($(SOONG_DEFINED_SYSTEM_IMAGE_PATH),)
-	$(hide) $(call package_files-copy-root, \
+	$(hide) $(call package_files-copy-whole-root, \
 	    $(SOONG_DEFINED_SYSTEM_IMAGE_BASE)/system/system,$(zip_root)/SYSTEM)
 else
 	$(hide) $(call package_files-copy-root, \
-	    $(SYSTEMIMAGE_SOURCE_DIR),$(zip_root)/SYSTEM)
+	    $(SYSTEMIMAGE_SOURCE_DIR),$(systemimage_intermediates)/file_list.txt,$(zip_root)/SYSTEM)
 endif
 	@# Content of the root folder
 	$(hide) mkdir -p $(zip_root)/ROOT
 	$(hide) $(call package_files-copy-root, \
-	    $(TARGET_ROOT_OUT),$(zip_root)/ROOT)
+	    $(TARGET_ROOT_OUT),$(root_file_list),$(zip_root)/ROOT)
 else ifdef INSTALLED_BUILD_PROP_TARGET
 	@# Copy the system build.prop even if not building a system image
 	@# because add_img_to_target_files may need it to build other partition
@@ -6923,47 +6957,47 @@ endif
 ifdef BUILDING_USERDATA_IMAGE
 	@# Contents of the data image
 	$(hide) $(call package_files-copy-root, \
-	    $(TARGET_OUT_DATA),$(zip_root)/DATA)
+	    $(TARGET_OUT_DATA),$(userdataimage_intermediates)/file_list.txt,$(zip_root)/DATA)
 endif
 ifdef BUILDING_VENDOR_IMAGE
 	@# Contents of the vendor image
 	$(hide) $(call package_files-copy-root, \
-	    $(TARGET_OUT_VENDOR),$(zip_root)/VENDOR)
+	    $(TARGET_OUT_VENDOR),$(vendorimage_intermediates)/file_list.txt,$(zip_root)/VENDOR)
 endif
 ifdef BUILDING_PRODUCT_IMAGE
 	@# Contents of the product image
 	$(hide) $(call package_files-copy-root, \
-	    $(TARGET_OUT_PRODUCT),$(zip_root)/PRODUCT)
+	    $(TARGET_OUT_PRODUCT),$(productimage_intermediates)/file_list.txt,$(zip_root)/PRODUCT)
 endif
 ifdef BUILDING_SYSTEM_EXT_IMAGE
 	@# Contents of the system_ext image
 	$(hide) $(call package_files-copy-root, \
-	    $(TARGET_OUT_SYSTEM_EXT),$(zip_root)/SYSTEM_EXT)
+	    $(TARGET_OUT_SYSTEM_EXT),$(system_extimage_intermediates)/file_list.txt,$(zip_root)/SYSTEM_EXT)
 endif
 ifdef BUILDING_ODM_IMAGE
 	@# Contents of the odm image
 	$(hide) $(call package_files-copy-root, \
-	    $(TARGET_OUT_ODM),$(zip_root)/ODM)
+	    $(TARGET_OUT_ODM),$(odmimage_intermediates)/file_list.txt,$(zip_root)/ODM)
 endif
 ifdef BUILDING_VENDOR_DLKM_IMAGE
 	@# Contents of the vendor_dlkm image
 	$(hide) $(call package_files-copy-root, \
-	    $(TARGET_OUT_VENDOR_DLKM),$(zip_root)/VENDOR_DLKM)
+	    $(TARGET_OUT_VENDOR_DLKM),$(vendor_dlkmimage_intermediates)/file_list.txt,$(zip_root)/VENDOR_DLKM)
 endif
 ifdef BUILDING_ODM_DLKM_IMAGE
 	@# Contents of the odm_dlkm image
 	$(hide) $(call package_files-copy-root, \
-	    $(TARGET_OUT_ODM_DLKM),$(zip_root)/ODM_DLKM)
+	    $(TARGET_OUT_ODM_DLKM),$(odm_dlkmimage_intermediates)/file_list.txt,$(zip_root)/ODM_DLKM)
 endif
 ifdef BUILDING_SYSTEM_DLKM_IMAGE
 	@# Contents of the system_dlkm image
 	$(hide) $(call package_files-copy-root, \
-	    $(TARGET_OUT_SYSTEM_DLKM),$(zip_root)/SYSTEM_DLKM)
+	    $(TARGET_OUT_SYSTEM_DLKM),$(system_dlkmimage_intermediates)/file_list.txt,$(zip_root)/SYSTEM_DLKM)
 endif
 ifdef BUILDING_SYSTEM_OTHER_IMAGE
 	@# Contents of the system_other image
 	$(hide) $(call package_files-copy-root, \
-	    $(TARGET_OUT_SYSTEM_OTHER),$(zip_root)/SYSTEM_OTHER)
+	    $(TARGET_OUT_SYSTEM_OTHER),$(systemotherimage_intermediates)/file_list.txt,$(zip_root)/SYSTEM_OTHER)
 endif
 	@# Extra contents of the OTA package
 	$(hide) mkdir -p $(zip_root)/OTA
@@ -7186,7 +7220,9 @@ endif
 	@# BOOT/RAMDISK contains the first stage and recovery ramdisk.
 	$(hide) $(call fs_config,$(zip_root)/BOOT/RAMDISK,) > $(zip_root)/META/boot_filesystem_config.txt
 ifdef BUILDING_INIT_BOOT_IMAGE
-	$(hide) $(call package_files-copy-root, $(TARGET_RAMDISK_OUT),$(zip_root)/INIT_BOOT/RAMDISK)
+ifdef BUILDING_RAMDISK_IMAGE
+	$(hide) $(call package_files-copy-ramdisk, $(TARGET_RAMDISK_OUT),$(zip_root)/INIT_BOOT/RAMDISK)
+endif
 	$(hide) $(call fs_config,$(zip_root)/INIT_BOOT/RAMDISK,) > $(zip_root)/META/init_boot_filesystem_config.txt
 	$(hide) cp $(RAMDISK_NODE_LIST) $(zip_root)/META/ramdisk_node_list
 ifdef BOARD_KERNEL_PAGESIZE
