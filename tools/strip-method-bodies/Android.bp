@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: The halogenOS Project
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+java_binary_host {
+    name: "strip-method-bodies",
+    srcs: ["src/custom/tools/stripmethodbodies/Main.kt"],
+    static_libs: ["javaparser"],
+    main_class: "custom.tools.stripmethodbodies.Main",
+}
