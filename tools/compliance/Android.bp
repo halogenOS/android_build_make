@@ -111,6 +111,17 @@ blueprint_go_binary {
 }
 
 blueprint_go_binary {
+    name: "compliance_unfreefiles",
+    srcs: ["cmd/unfreefiles/unfreefiles.go"],
+    deps: [
+        "golang-protobuf-encoding-prototext",
+        "license_metadata_proto",
+        "soong-compliance-filedigest",
+        "soong-response",
+    ],
+}
+
+blueprint_go_binary {
     name: "xmlnotice",
     srcs: ["cmd/xmlnotice/xmlnotice.go"],
     deps: [

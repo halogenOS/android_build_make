@@ -1837,6 +1837,11 @@ _make_modules := $(strip $(foreach m,$(ALL_MODULES),$(if $(ALL_MODULES.$(m).IS_S
 
 include $(BUILD_SYSTEM)/compliance_metadata.mk
 
+# The dist package is made from the OTA package.
+ifdef INTERNAL_OTA_PACKAGE_TARGET
+include $(BUILD_SYSTEM)/distpackage.mk
+endif
+
 # The installed files of the product for gen_sbom, one path per line.
 $(SOONG_SBOM_INSTALLED_FILES_LIST): $(installed_files)
 	printf '%s\n' $^ >$@
