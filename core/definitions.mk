@@ -673,9 +673,14 @@ $(_meta): PRIVATE_PATH := $(_path)
 $(_meta): PRIVATE_IS_CONTAINER := $(ALL_NON_MODULES.$(_tgt).IS_CONTAINER)
 $(_meta): PRIVATE_PACKAGE_NAME := $(strip $(ALL_NON_MODULES.$(_tgt).LICENSE_PACKAGE_NAME))
 $(_meta): PRIVATE_INSTALL_MAP := $(strip $(_install_map))
+$(_meta): PRIVATE_PUBLIC_SOURCE := $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE)
+$(_meta): PRIVATE_PUBLIC_SOURCE_FILE := $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE_FILE)
+$(_meta): PRIVATE_PUBLIC_SOURCE_PATH := $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE_PATH)
+$(_meta): PRIVATE_PUBLIC_SOURCE_INSTALLED := $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE_INSTALLED)
+$(_meta): PRIVATE_PUBLIC_SOURCE_SHA256 := $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE_SHA256)
 $(_meta): PRIVATE_ARGUMENT_FILE := $(call intermediates-dir-for,PACKAGING,notice)/$(_meta)/arguments
 $(_meta): $(BUILD_LICENSE_METADATA)
-$(_meta) : $(foreach d,$(_deps),$(call word-colon,1,$(d))) $(foreach n,$(_notices),$(call word-colon,1,$(n)) )
+$(_meta) : $(foreach d,$(_deps),$(call word-colon,1,$(d))) $(foreach n,$(_notices),$(call word-colon,1,$(n)) ) $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE_INPUTS)
 	rm -f $$@
 	mkdir -p $$(dir $$@)
 	mkdir -p $$(dir $$(PRIVATE_ARGUMENT_FILE))
@@ -687,7 +692,12 @@ $(_meta) : $(foreach d,$(_deps),$(call word-colon,1,$(d))) $(foreach n,$(_notice
 	    $$(addprefix -s ,$$(PRIVATE_SOURCES))\
 	    $$(addprefix -m ,$$(PRIVATE_INSTALL_MAP))\
 	    $$(addprefix -t ,$$(PRIVATE_TARGETS))\
-	    $$(addprefix -r ,$$(PRIVATE_PATH)),\
+	    $$(addprefix -r ,$$(PRIVATE_PATH))\
+	    $$(addprefix -public_source ,$$(PRIVATE_PUBLIC_SOURCE))\
+	    $$(addprefix -public_source_file ,$$(PRIVATE_PUBLIC_SOURCE_FILE))\
+	    $$(addprefix -public_source_path ,$$(PRIVATE_PUBLIC_SOURCE_PATH))\
+	    $$(addprefix -public_source_installed ,$$(PRIVATE_PUBLIC_SOURCE_INSTALLED))\
+	    $$(addprefix -public_source_sha256 ,$$(PRIVATE_PUBLIC_SOURCE_SHA256)),\
 	    $$(PRIVATE_ARGUMENT_FILE))
 	OUT_DIR=$(OUT_DIR) $(BUILD_LICENSE_METADATA) \
           -mt raw -mc unknown \
@@ -792,6 +802,76 @@ define declare-copy-files-license-metadata
 $(strip \
   $(foreach _pair,$(filter $(1)%$(2),$(PRODUCT_COPY_FILES)),$(eval $(call declare-license-metadata,$(PRODUCT_OUT)/$(call word-colon,2,$(_pair)),$(3),$(4),$(5),$(6),$(1)))) \
 )
+endef
+
+###########################################################
+## Declare the license metadata that the Android.bp files give the
+## file $(1) of the source tree that the build installs as $(2):
+## the licenses of the package in $(4), for a target that no makefile
+## declared licenses for, and the public source of $(1). That is the
+## public_source_file of $(1) when one declares it, otherwise the
+## public source that has $(1) at the path $(5) and the SHA-256 $(6),
+## if one is declared. $(3) is the prefix of the variables that Soong
+## writes for the package or the copied file.
+###########################################################
+define declare-installed-file-license-metadata
+$(strip \
+  $(if $(ALL_TARGETS.$(2).META_LIC),,$(if $($(3).LICENSE_KINDS), \
+    $(call declare-license-metadata,$(2),$($(3).LICENSE_KINDS),$($(3).LICENSE_CONDITIONS),$($(3).NOTICES),$($(3).LICENSE_PACKAGE_NAME),$(4)))) \
+  $(if $(PUBLIC_SOURCE_FILE.$(1).PUBLIC_SOURCE), \
+    $(call declare-installed-file-public-source,$(1),$(2),PUBLIC_SOURCE_FILE.$(1),$(PUBLIC_SOURCE_FILE.$(1).PUBLIC_SOURCE_PATH),$(PUBLIC_SOURCE_FILE.$(1).PUBLIC_SOURCE_SHA256)), \
+    $(call declare-installed-file-public-source,$(1),$(2),$(3),$(5),$(6))) \
+)
+endef
+
+# $(1): a file of the source tree
+# $(2): the file that the build installs from $(1)
+# $(3): the prefix of the variables that Soong writes for the public source of $(1)
+# $(4): the path of $(1) inside the public source
+# $(5): the SHA-256 of $(1) in the public source, empty when it is not declared
+define declare-installed-file-public-source
+$(if $($(3).PUBLIC_SOURCE), \
+  $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE := $($(3).PUBLIC_SOURCE)) \
+  $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE_FILE := $(1)) \
+  $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE_PATH := $(4)) \
+  $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE_SHA256 := $(5)) \
+  $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE_INSTALLED := $(2)) \
+  $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE_INPUTS := $($(3).PUBLIC_SOURCE_INPUTS) $(1) $(2)))
+endef
+
+###########################################################
+## Declare the license metadata that the Android.bp files give the
+## file $(1) that PRODUCT_COPY_FILES copies to $(2) below
+## $(PRODUCT_OUT). Soong writes the COPIED_FILE variables.
+## build-license-metadata calls it once every makefile has declared
+## its targets.
+###########################################################
+define declare-copy-file-package-license-metadata
+$(call declare-installed-file-license-metadata,$(1),$(call append-path,$(PRODUCT_OUT),$(2)),COPIED_FILE.$(1),$(COPIED_FILE.$(1).PACKAGE_DIR),$(COPIED_FILE.$(1).PUBLIC_SOURCE_PATH),$(COPIED_FILE.$(1).PUBLIC_SOURCE_SHA256))
+endef
+
+###########################################################
+## Declare the license metadata that the Android.bp files give the
+## file $(1) of the source tree that a makefile installs as $(2),
+## such as a radio file: the licenses of the closest package above
+## $(1) and the default public source of that package. Soong writes
+## the PACKAGE_FILES variables for the packages with a
+## default_public_source and the packages below them.
+## build-license-metadata calls it once every makefile has declared
+## its targets.
+###########################################################
+define declare-package-file-license-metadata
+$(strip \
+  $(eval _package_dir := $(call closest-package-files-dir,$(patsubst %/,%,$(dir $(1))))) \
+  $(call declare-installed-file-license-metadata,$(1),$(2),PACKAGE_FILES.$(_package_dir),$(_package_dir),$(patsubst $(_package_dir)/%,%,$(1)),) \
+)
+endef
+
+# $(1): a directory of the source tree
+# Returns the closest directory at or above $(1) in PACKAGE_FILES_DIRS,
+# empty when there is none.
+define closest-package-files-dir
+$(if $(filter $(1),$(PACKAGE_FILES_DIRS)),$(1),$(if $(filter-out .,$(1)),$(call closest-package-files-dir,$(patsubst %/,%,$(dir $(1))))))
 endef
 
 ###########################################################
@@ -961,6 +1041,10 @@ $(strip \
   $(foreach t,$(sort $(ALL_0P_TARGETS)), \
     $(eval ALL_TARGETS.$(t).META_LIC := 0p) \
   ) \
+  $(foreach pair,$(INSTALLED_PRODUCT_COPY_FILES_PAIRS), \
+    $(call declare-copy-file-package-license-metadata,$(call word-colon,1,$(pair)),$(call word-colon,2,$(pair)))) \
+  $(foreach pair,$(INSTALLED_RADIO_FILES_PAIRS), \
+    $(call declare-package-file-license-metadata,$(call word-colon,1,$(pair)),$(PRODUCT_OUT)/$(call word-colon,2,$(pair)))) \
   $(foreach t,$(sort $(ALL_COPIED_TARGETS)),$(eval $(call copied-target-license-metadata-rule,$(t)))) \
   $(foreach t,$(sort $(ALL_NON_MODULES)),$(eval $(call non-module-license-metadata-rule,$(t)))) \
   $(foreach m,$(sort $(ALL_MODULES)),$(eval $(call license-metadata-rule,$(m)))) \
@@ -3567,6 +3651,8 @@ endef
 ## Define device-specific radio files
 ###########################################################
 INSTALLED_RADIOIMAGE_TARGET :=
+# The <source>:<file below PRODUCT_OUT> pairs of the radio files
+INSTALLED_RADIO_FILES_PAIRS :=
 
 # Copy a radio image file to the output location, and add it to
 # INSTALLED_RADIOIMAGE_TARGET.
@@ -3576,6 +3662,7 @@ define add-radio-file
 endef
 define add-radio-file-internal
 INSTALLED_RADIOIMAGE_TARGET += $$(PRODUCT_OUT)/$(2)
+INSTALLED_RADIO_FILES_PAIRS += $$(LOCAL_PATH)/$(1):$(2)
 $$(PRODUCT_OUT)/$(2) : $$(LOCAL_PATH)/$(1)
 	$$(transform-prebuilt-to-target)
 endef
@@ -3590,6 +3677,7 @@ define add-radio-file-checked
 endef
 define add-radio-file-checked-internal
 INSTALLED_RADIOIMAGE_TARGET += $$(PRODUCT_OUT)/$(2)
+INSTALLED_RADIO_FILES_PAIRS += $$(LOCAL_PATH)/$(1):$(2)
 BOARD_INFO_CHECK += $(3):$(LOCAL_PATH)/$(1)
 $$(PRODUCT_OUT)/$(2) : $$(LOCAL_PATH)/$(1)
 	$$(transform-prebuilt-to-target)
