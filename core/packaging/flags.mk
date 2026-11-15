@@ -198,6 +198,7 @@ required_flags_files := \
 		))
 
 ALL_DEFAULT_INSTALLED_MODULES += $(required_flags_files)
+$(call declare-0p-target,$(required_flags_files))
 ALL_FLAGS_FILES := $(required_flags_files)
 
 # TODO: Remove

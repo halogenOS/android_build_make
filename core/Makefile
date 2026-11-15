@@ -4230,7 +4230,7 @@ $(vendor_linker_config_file): $(INTERNAL_VENDORIMAGE_FILES) $(PRODUCT_VENDOR_LIN
 		--output $@
 	$(HOST_OUT_EXECUTABLES)/conv_linker_config systemprovide --source $@ \
 		--output $@ --value "$(SOONG_STUB_VENDOR_LIBRARIES)" --system "$(TARGET_OUT_VENDOR)"
-$(call define declare-0p-target,$(vendor_linker_config_file),)
+$(call declare-0p-target,$(vendor_linker_config_file))
 INTERNAL_VENDORIMAGE_FILES += $(vendor_linker_config_file)
 ALL_DEFAULT_INSTALLED_MODULES += $(vendor_linker_config_file)
 
@@ -4315,7 +4315,7 @@ $(product_linker_config_file): $(INTERNAL_PRODUCTIMAGE_FILES) | $(HOST_OUT_EXECU
 	$(HOST_OUT_EXECUTABLES)/conv_linker_config proto \
 		--source $(call normalize-path-list,$(private_linker_config_fragments)) \
 		--output $@
-$(call define declare-1p-target,$(product_linker_config_file),)
+$(call declare-1p-target,$(product_linker_config_file),)
 INTERNAL_PRODUCTIMAGE_FILES += $(product_linker_config_file)
 ALL_DEFAULT_INSTALLED_MODULES += $(product_linker_config_file)
 
