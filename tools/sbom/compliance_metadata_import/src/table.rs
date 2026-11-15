@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, BufRead, Lines};
 use std::iter::Enumerate;
+use std::vec;
 
 use serde::Deserialize;
 
@@ -71,18 +72,33 @@ pub struct Layout {
     indexes: HashMap<String, usize>,
 }
 
-/// A row with the line it was read from, which orders rows of equal sort
-/// columns.
 pub struct Row {
-    pub line: String,
-    /// The text of every column, in table order. The number column is empty.
+    /// The text of every column, in table order. The number column contains
+    /// the position of the row.
     pub values: Vec<String>,
 }
 
-/// A table whose rows are read one at a time, in the order of the file.
+/// A table whose header is read and whose rows are still in the file.
 pub struct Table<'r, R> {
     pub layout: Layout,
     lines: Enumerate<Lines<R>>,
+    roots: &'r Roots,
+}
+
+/// A line of the file with the text of its sort columns, which is all of a row
+/// that is held in memory while the rows are sorted.
+struct SortLine {
+    /// The text of the sort columns, in the order of the header.
+    key: Vec<String>,
+    text: String,
+    line_number: usize,
+}
+
+/// The rows of a table, ordered by the sort columns and then by their line.
+/// Each row is read again from its line when it is returned.
+pub struct SortedRows<'r> {
+    pub layout: Layout,
+    lines: Enumerate<vec::IntoIter<SortLine>>,
     roots: &'r Roots,
 }
 
@@ -96,17 +112,35 @@ impl<'r, R: BufRead> Table<'r, R> {
             .map_err(|source| TableError::Parse { line: 1, source })?;
         Ok(Self { layout: Layout::new(header)?, lines, roots })
     }
+
+    /// Reads every row and orders the rows by the sort columns and then by
+    /// their line.
+    pub fn into_sorted_rows(self) -> Result<SortedRows<'r>, TableError> {
+        let Self { layout, lines, roots } = self;
+        let mut sort_lines = lines
+            .map(|(index, line)| {
+                let line_number = index + 1;
+                let text = line.map_err(|source| TableError::Read { line: line_number, source })?;
+                let values = layout.read_row(&text, line_number, roots)?;
+                let key = layout.sort.iter().map(|&i| values[i].clone()).collect();
+                Ok(SortLine { key, text, line_number })
+            })
+            .collect::<Result<Vec<_>, TableError>>()?;
+        sort_lines.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.text.cmp(&b.text)));
+        Ok(SortedRows { layout, lines: sort_lines.into_iter().enumerate(), roots })
+    }
 }
 
-impl<R: BufRead> Iterator for Table<'_, R> {
+impl Iterator for SortedRows<'_> {
     type Item = Result<Row, TableError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let (index, line) = self.lines.next()?;
-        let number = index + 1;
-        Some(line.map_err(|source| TableError::Read { line: number, source }).and_then(|text| {
-            let values = self.layout.read_row(&text, number, self.roots)?;
-            Ok(Row { line: text, values })
+        let (position, line) = self.lines.next()?;
+        Some(self.layout.read_row(&line.text, line.line_number, self.roots).map(|mut values| {
+            if let Some(number) = self.layout.number {
+                values[number] = position.to_string();
+            }
+            Row { values }
         }))
     }
 }
@@ -169,7 +203,7 @@ pub mod tests {
     /// Returns the values of every row of the table in `text`.
     fn read(text: &str) -> Result<Vec<Vec<String>>, TableError> {
         let roots = roots();
-        Table::read(text.as_bytes(), &roots)?.map(|row| Ok(row?.values)).collect()
+        Table::read(text.as_bytes(), &roots)?.into_sorted_rows()?.map(|row| Ok(row?.values)).collect()
     }
 
     #[test]
@@ -183,10 +217,9 @@ pub mod tests {
         );
         let table = Table::read(text.as_bytes(), &roots).unwrap();
         assert_eq!(table.layout.columns, ["text", "words", "paths", "absent"]);
-        let rows: Vec<Row> = table.collect::<Result<_, _>>().unwrap();
+        let rows: Vec<Row> = table.into_sorted_rows().unwrap().collect::<Result<_, _>>().unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].values, ["a b", "c d", "/o/x /o/y s", ""]);
-        assert_eq!(rows[0].line, text.lines().nth(1).unwrap());
     }
 
     #[test]

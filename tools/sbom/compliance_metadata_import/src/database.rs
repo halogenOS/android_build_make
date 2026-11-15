@@ -9,10 +9,6 @@ use rusqlite::{params_from_iter, Connection};
 
 use crate::table::{Table, TableError};
 
-/// The table that contains the rows of one file in the order of the file,
-/// until they are copied, sorted, into the table of the file.
-const UNSORTED_ROWS: &str = "\"unsorted rows\"";
-
 #[derive(Debug, thiserror::Error)]
 pub enum InsertError {
     #[error("cannot create the table")]
@@ -23,61 +19,39 @@ pub enum InsertError {
     Read(#[source] TableError),
     #[error("cannot insert row {row}")]
     Insert { row: usize, source: rusqlite::Error },
-    #[error("cannot copy the sorted rows into the table")]
-    Sort(#[source] rusqlite::Error),
 }
 
 /// Creates the table `name` with a TEXT column for every column of the table
 /// and inserts its rows, ordered by the sort columns and then by their line.
 ///
-/// Each row is written into a table of unsorted rows as soon as it is read,
-/// and `SQLite` sorts them into the table, so the rows are never held in memory
-/// as a whole.
+/// The rows are sorted before the first one is inserted, so each row is
+/// written into the database once.
 pub fn insert_table<R: BufRead>(
     connection: &Connection,
     name: &str,
     table: Table<'_, R>,
 ) -> Result<(), InsertError> {
-    let layout = &table.layout;
-    let values: Vec<String> = (0..layout.columns.len()).map(|i| format!("value_{i}")).collect();
-    let order =
-        comma_separated(layout.sort.iter().map(|&i| values[i].clone()).chain(["line".to_owned()]));
-    let selected = comma_separated(values.iter().enumerate().map(|(i, value)| {
-        if Some(i) == layout.number {
-            format!("row_number() OVER (ORDER BY {order}) - 1")
-        } else {
-            value.clone()
-        }
-    }));
+    let rows = table.into_sorted_rows().map_err(InsertError::Read)?;
+    let columns = &rows.layout.columns;
     let name = quote_identifier(name);
     connection
         .execute_batch(&format!(
-            "CREATE TABLE {name} ({});
-             CREATE TABLE {UNSORTED_ROWS} ({}, line TEXT);",
-            comma_separated(
-                layout.columns.iter().map(|column| format!("{} TEXT", quote_identifier(column)))
-            ),
-            comma_separated(values.iter().map(|value| format!("{value} TEXT"))),
+            "CREATE TABLE {name} ({});",
+            comma_separated(columns.iter().map(|column| format!("{} TEXT", quote_identifier(column))))
         ))
         .map_err(InsertError::Create)?;
 
-    let placeholders = vec!["?"; values.len() + 1].join(", ");
+    let placeholders = vec!["?"; columns.len()].join(", ");
     let mut insert = connection
-        .prepare(&format!("INSERT INTO {UNSORTED_ROWS} VALUES ({placeholders})"))
+        .prepare(&format!("INSERT INTO {name} VALUES ({placeholders})"))
         .map_err(InsertError::PrepareInsert)?;
-    for (row, read) in table.enumerate() {
+    for (row, read) in rows.enumerate() {
         let read = read.map_err(InsertError::Read)?;
         let _inserted_rows = insert
-            .execute(params_from_iter(read.values.iter().chain([&read.line])))
+            .execute(params_from_iter(&read.values))
             .map_err(|source| InsertError::Insert { row, source })?;
     }
-
-    connection
-        .execute_batch(&format!(
-            "INSERT INTO {name} SELECT {selected} FROM {UNSORTED_ROWS} ORDER BY {order};
-             DROP TABLE {UNSORTED_ROWS};"
-        ))
-        .map_err(InsertError::Sort)
+    Ok(())
 }
 
 fn comma_separated(items: impl Iterator<Item = String>) -> String {

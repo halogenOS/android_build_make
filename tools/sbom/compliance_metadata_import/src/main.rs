@@ -100,13 +100,9 @@ fn import(args: &Args) -> Result<(), ImportError> {
     let open_error = |source| ImportError::OpenDatabase { path: temporary.clone(), source };
     let mut connection = Connection::open(&temporary).map_err(open_error)?;
     // The file is renamed into place only when it is complete, so a crash
-    // needs no journal to recover from. The unsorted rows of each table are
-    // dropped once the table is written, and auto_vacuum removes the space
-    // that they used from the file.
+    // needs no journal to recover from.
     connection
-        .execute_batch(
-            "PRAGMA auto_vacuum = FULL; PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;",
-        )
+        .execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;")
         .map_err(open_error)?;
     let write_error = |source| ImportError::WriteDatabase { path: temporary.clone(), source };
     let transaction = connection.transaction().map_err(write_error)?;
