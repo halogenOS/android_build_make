@@ -13,8 +13,8 @@
 // all others from the output directory of the build, so the name cannot be derived from <file>.
 // Arguments can also come from a response file, @<file>. Symlinks and directories have no content
 // and need no license. The command fails for a file without license metadata, for an unfree file
-// found in no public source, and for a public source that declares another SHA-256 than the file
-// in the source tree has, naming every such file.
+// found in no public source and for a file of an archive declared without a SHA-256, naming every
+// such file.
 package main
 
 import (
@@ -74,10 +74,13 @@ type unfreeFile struct {
 	// the filesystem of that image.
 	Partition string `json:"partition"`
 	Path      string `json:"path"`
-	// Tree is the file in the source tree that the build installed from.
-	Tree            string `json:"tree"`
-	Source          string `json:"source"`
-	SourcePath      string `json:"source_path"`
+	// Tree is the file in the source tree that the build installed from: our copy of the file of
+	// the public source, which can carry our edits.
+	Tree       string `json:"tree"`
+	Source     string `json:"source"`
+	SourcePath string `json:"source_path"`
+	// SourceSha256 is the SHA-256 of the file in the public source, which the installer checks the
+	// download against.
 	SourceSha256    string `json:"source_sha256"`
 	InstalledSha256 string `json:"installed_sha256"`
 }
@@ -216,7 +219,6 @@ func listUnfreeFiles(licensed []licensedFile, unlicensed []installedFile) (unfre
 				continue
 			}
 			metadataByFile[file.metaLic] = metadata
-			problems = append(problems, checkDeclaredSha256(metadata.GetPublicSource())...)
 		}
 		listed, err := listUnfreeFile(file.installedFile, metadata)
 		if err != nil {
@@ -262,19 +264,6 @@ func readLicenseMetadata(file string) (*license_metadata_proto.LicenseMetadata, 
 	return metadata, nil
 }
 
-// checkDeclaredSha256 returns a problem for each file of source whose declared SHA-256 differs from
-// the file in the source tree.
-func checkDeclaredSha256(source *license_metadata_proto.PublicSource) []error {
-	var problems []error
-	for _, f := range source.GetFiles() {
-		if f.Sha256 != nil && f.GetSha256() != f.GetFileSha256() {
-			problems = append(problems, fmt.Errorf("public_source %s declares the sha256 %s for %s, which has the sha256 %s",
-				source.GetName(), f.GetSha256(), f.GetFile(), f.GetFileSha256()))
-		}
-	}
-	return problems
-}
-
 // listUnfreeFile returns the listing of the installed file with the license metadata metadata,
 // nil for a free file.
 func listUnfreeFile(installed installedFile, metadata *license_metadata_proto.LicenseMetadata) (*listedUnfreeFile, error) {
@@ -291,6 +280,10 @@ func listUnfreeFile(installed installedFile, metadata *license_metadata_proto.Li
 		return nil, fmt.Errorf("%s is unfree and has no public_source", installed.name)
 	}
 	source := metadata.GetPublicSource()
+	sourceSha256, err := downloadSha256(source, found)
+	if err != nil {
+		return nil, err
+	}
 	partition, path := imageLocation(installed.name)
 	return &listedUnfreeFile{
 		file: unfreeFile{
@@ -299,7 +292,7 @@ func listUnfreeFile(installed installedFile, metadata *license_metadata_proto.Li
 			Tree:            found.GetFile(),
 			Source:          source.GetName(),
 			SourcePath:      found.GetPath(),
-			SourceSha256:    found.GetFileSha256(),
+			SourceSha256:    sourceSha256,
 			InstalledSha256: installedSha256,
 		},
 		source: listedPublicSource(source),
@@ -334,6 +327,23 @@ func sourceFile(source *license_metadata_proto.PublicSource, installedSha256 str
 		return nil
 	}
 	return files[i]
+}
+
+// downloadSha256 returns the SHA-256 of file in source, the public source that contains it: the one
+// that the declaration names. A file of a git source declared without one is the file of the
+// package of a default_public_source, a checkout of the commit, so the file in the source tree has
+// the bytes of the download. A file in the source tree is never the download of an archive, so a
+// file of an archive needs a declared SHA-256.
+func downloadSha256(source *license_metadata_proto.PublicSource, file *license_metadata_proto.PublicSourceFile) (string, error) {
+	switch {
+	case file.Sha256 != nil:
+		return file.GetSha256(), nil
+	case source.GetArchive() != nil:
+		return "", fmt.Errorf("%s comes from the archive of public_source %s, which declares no sha256 for it",
+			file.GetFile(), source.GetName())
+	default:
+		return file.GetFileSha256(), nil
+	}
 }
 
 func listedPublicSource(source *license_metadata_proto.PublicSource) publicSource {
