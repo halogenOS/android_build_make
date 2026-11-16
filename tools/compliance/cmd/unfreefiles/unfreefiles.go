@@ -41,8 +41,9 @@ const unfreeLicenseKind = "unfree"
 // systemPartition is the partition whose image also has the root directory.
 const systemPartition = "system"
 
-// unfreeFilesFormat is the version of the format of unfree-files.json.
-const unfreeFilesFormat = 1
+// unfreeFilesFormat is the version of the format of unfree-files.json. Format 2 adds image
+// archive sources and the delta files of our edits.
+const unfreeFilesFormat = 2
 
 // unfreeFiles is the content of unfree-files.json.
 type unfreeFiles struct {
@@ -52,9 +53,10 @@ type unfreeFiles struct {
 }
 
 type publicSource struct {
-	Name    string         `json:"name"`
-	Git     *gitRepository `json:"git,omitempty"`
-	Archive *archive       `json:"archive,omitempty"`
+	Name         string         `json:"name"`
+	Git          *gitRepository `json:"git,omitempty"`
+	Archive      *archive       `json:"archive,omitempty"`
+	ImageArchive *imageArchive  `json:"image_archive,omitempty"`
 }
 
 type gitRepository struct {
@@ -69,6 +71,12 @@ type archive struct {
 	Size int64 `json:"size"`
 }
 
+// imageArchive is a 7z archive of partition images split into parts. Each part is listed like an
+// archive.
+type imageArchive struct {
+	Parts []archive `json:"parts"`
+}
+
 type unfreeFile struct {
 	// Partition and Path are where the file lies in the built image, Path relative to the root of
 	// the filesystem of that image.
@@ -81,7 +89,12 @@ type unfreeFile struct {
 	SourcePath string `json:"source_path"`
 	// SourceSha256 is the SHA-256 of the file in the public source, which the installer checks the
 	// download against.
-	SourceSha256    string `json:"source_sha256"`
+	SourceSha256 string `json:"source_sha256"`
+	// SourceSize is the length of the file in the public source, when it is declared.
+	SourceSize *int64 `json:"source_size,omitempty"`
+	// Delta is the file in the source tree with our edits to the file of the public source, which
+	// turns the download into Tree.
+	Delta           string `json:"delta,omitempty"`
 	InstalledSha256 string `json:"installed_sha256"`
 }
 
@@ -293,6 +306,8 @@ func listUnfreeFile(installed installedFile, metadata *license_metadata_proto.Li
 			Source:          source.GetName(),
 			SourcePath:      found.GetPath(),
 			SourceSha256:    sourceSha256,
+			SourceSize:      found.Size,
+			Delta:           found.GetDelta(),
 			InstalledSha256: installedSha256,
 		},
 		source: listedPublicSource(source),
@@ -332,13 +347,13 @@ func sourceFile(source *license_metadata_proto.PublicSource, installedSha256 str
 // downloadSha256 returns the SHA-256 of file in source, the public source that contains it: the one
 // that the declaration names. A file of a git source declared without one is the file of the
 // package of a default_public_source, a checkout of the commit, so the file in the source tree has
-// the bytes of the download. A file in the source tree is never the download of an archive, so a
-// file of an archive needs a declared SHA-256.
+// the bytes of the download. A file in the source tree is never the download of an archive or an
+// image archive, so a file of either needs a declared SHA-256.
 func downloadSha256(source *license_metadata_proto.PublicSource, file *license_metadata_proto.PublicSourceFile) (string, error) {
 	switch {
 	case file.Sha256 != nil:
 		return file.GetSha256(), nil
-	case source.GetArchive() != nil:
+	case source.GetGit() == nil:
 		return "", fmt.Errorf("%s comes from the archive of public_source %s, which declares no sha256 for it",
 			file.GetFile(), source.GetName())
 	default:
@@ -353,6 +368,13 @@ func listedPublicSource(source *license_metadata_proto.PublicSource) publicSourc
 	}
 	if a := source.GetArchive(); a != nil {
 		listed.Archive = &archive{Url: a.GetUrl(), Sha256: a.GetSha256(), Size: a.GetSize()}
+	}
+	if images := source.GetImageArchive(); images != nil {
+		listed.ImageArchive = &imageArchive{}
+		for _, part := range images.GetParts() {
+			listed.ImageArchive.Parts = append(listed.ImageArchive.Parts,
+				archive{Url: part.GetUrl(), Sha256: part.GetSha256(), Size: part.GetSize()})
+		}
 	}
 	return listed
 }

@@ -678,6 +678,8 @@ $(_meta): PRIVATE_PUBLIC_SOURCE_FILE := $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE_
 $(_meta): PRIVATE_PUBLIC_SOURCE_PATH := $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE_PATH)
 $(_meta): PRIVATE_PUBLIC_SOURCE_INSTALLED := $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE_INSTALLED)
 $(_meta): PRIVATE_PUBLIC_SOURCE_SHA256 := $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE_SHA256)
+$(_meta): PRIVATE_PUBLIC_SOURCE_SIZE := $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE_SIZE)
+$(_meta): PRIVATE_PUBLIC_SOURCE_DELTA := $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE_DELTA)
 $(_meta): PRIVATE_ARGUMENT_FILE := $(call intermediates-dir-for,PACKAGING,notice)/$(_meta)/arguments
 $(_meta): $(BUILD_LICENSE_METADATA)
 $(_meta) : $(foreach d,$(_deps),$(call word-colon,1,$(d))) $(foreach n,$(_notices),$(call word-colon,1,$(n)) ) $(ALL_NON_MODULES.$(_tgt).PUBLIC_SOURCE_INPUTS)
@@ -697,7 +699,9 @@ $(_meta) : $(foreach d,$(_deps),$(call word-colon,1,$(d))) $(foreach n,$(_notice
 	    $$(addprefix -public_source_file ,$$(PRIVATE_PUBLIC_SOURCE_FILE))\
 	    $$(addprefix -public_source_path ,$$(PRIVATE_PUBLIC_SOURCE_PATH))\
 	    $$(addprefix -public_source_installed ,$$(PRIVATE_PUBLIC_SOURCE_INSTALLED))\
-	    $$(addprefix -public_source_sha256 ,$$(PRIVATE_PUBLIC_SOURCE_SHA256)),\
+	    $$(addprefix -public_source_sha256 ,$$(PRIVATE_PUBLIC_SOURCE_SHA256))\
+	    $$(addprefix -public_source_size ,$$(PRIVATE_PUBLIC_SOURCE_SIZE))\
+	    $$(addprefix -public_source_delta ,$$(PRIVATE_PUBLIC_SOURCE_DELTA)),\
 	    $$(PRIVATE_ARGUMENT_FILE))
 	OUT_DIR=$(OUT_DIR) $(BUILD_LICENSE_METADATA) \
           -mt raw -mc unknown \
@@ -829,12 +833,17 @@ endef
 # $(3): the prefix of the variables that Soong writes for the public source of $(1)
 # $(4): the path of $(1) inside the public source
 # $(5): the SHA-256 of $(1) in the public source, empty when it is not declared
+# The length of the public copy and the delta file of our edit to it are
+# declared only by a public_source_file, which Soong writes as
+# $(3).PUBLIC_SOURCE_SIZE and $(3).PUBLIC_SOURCE_DELTA.
 define declare-installed-file-public-source
 $(if $($(3).PUBLIC_SOURCE), \
   $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE := $($(3).PUBLIC_SOURCE)) \
   $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE_FILE := $(1)) \
   $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE_PATH := $(4)) \
   $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE_SHA256 := $(5)) \
+  $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE_SIZE := $($(3).PUBLIC_SOURCE_SIZE)) \
+  $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE_DELTA := $($(3).PUBLIC_SOURCE_DELTA)) \
   $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE_INSTALLED := $(2)) \
   $(eval ALL_NON_MODULES.$(2).PUBLIC_SOURCE_INPUTS := $($(3).PUBLIC_SOURCE_INPUTS) $(1) $(2)))
 endef

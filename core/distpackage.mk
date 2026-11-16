@@ -12,7 +12,9 @@
 # metadata of every installed file and every radio file, and fails for a file without license
 # metadata, for an unfree file found in no public source and for a file of an archive declared
 # without a sha256. It writes unfree-files.json, which lists every unfree file with its public
-# source for web-installer dist.
+# source and, for a file we edit, the delta file in the source tree that turns the public copy into
+# our file. web-installer dist copies the delta files into the dist package and downloads nothing.
+# A changed delta file changes the license metadata, so unfree-files.json is written again.
 #
 # main.mk includes this file for every product with an OTA package, after the license metadata of
 # every target is declared. Kati does not see the goals of a build, so the rules exist in every
