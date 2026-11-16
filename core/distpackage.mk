@@ -48,24 +48,25 @@ $(DISTPACKAGE_UNFREE_FILES): $(distpackage_files) $(call corresponding-license-m
 	$(COMPLIANCE_UNFREEFILES) -o $@ @$@.arguments
 
 # The name of the dist package folder is known only when the recipe runs, so the folder cannot be
-# an output of a rule. The stamp is the output, written once the folder is complete. The signing
-# run moves both to the signed product out, since neither exists in the regular build.
+# an output of a rule. The output is dist_package_folder.txt, the path of the folder that
+# web-installer dist prints once the folder is complete. The signing run moves both to the signed
+# product out, since neither exists in the regular build.
 DISTPACKAGE_DIR := $(PRODUCT_OUT)/dist_package
-DISTPACKAGE_STAMP := $(PRODUCT_OUT)/distpackage.stamp
+DISTPACKAGE_FOLDER_FILE := $(PRODUCT_OUT)/dist_package_folder.txt
 
 # The build environment names web-installer by its full path in WEB_INSTALLER. The build allows no
 # program from PATH that is not part of the source tree.
-$(DISTPACKAGE_STAMP): PRIVATE_TARGET_FILES := $(patsubst %.zip,%,$(BUILT_TARGET_FILES_PACKAGE))
-$(DISTPACKAGE_STAMP): PRIVATE_WEB_INSTALLER := $(WEB_INSTALLER)
-$(DISTPACKAGE_STAMP): $(DISTPACKAGE_UNFREE_FILES) $(BUILT_TARGET_FILES_DIR) $(INTERNAL_OTA_PACKAGE_TARGET)
+$(DISTPACKAGE_FOLDER_FILE): PRIVATE_TARGET_FILES := $(patsubst %.zip,%,$(BUILT_TARGET_FILES_PACKAGE))
+$(DISTPACKAGE_FOLDER_FILE): PRIVATE_WEB_INSTALLER := $(WEB_INSTALLER)
+$(DISTPACKAGE_FOLDER_FILE): $(DISTPACKAGE_UNFREE_FILES) $(BUILT_TARGET_FILES_DIR) $(INTERNAL_OTA_PACKAGE_TARGET)
 	$(if $(PRIVATE_WEB_INSTALLER),,echo "distpackage: WEB_INSTALLER does not name web-installer" >&2 && exit 1)
 	$(PRIVATE_WEB_INSTALLER) dist \
 	    --target-files $(PRIVATE_TARGET_FILES) \
 	    --ota-package $(INTERNAL_OTA_PACKAGE_TARGET) \
 	    --unfree-files $(DISTPACKAGE_UNFREE_FILES) \
 	    --device $(TARGET_DEVICE) \
-	    --output-parent $(DISTPACKAGE_DIR)
-	touch $@
+	    --output-parent $(DISTPACKAGE_DIR) > $@.tmp
+	mv $@.tmp $@
 
 .PHONY: distpackage
-distpackage: $(DISTPACKAGE_STAMP)
+distpackage: $(DISTPACKAGE_FOLDER_FILE)
