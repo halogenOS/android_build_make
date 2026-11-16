@@ -14,6 +14,8 @@
 # limitations under the License.
 #
 
+$(call inherit-product, product/custom/config/base_system_ext.mk)
+
 # Base modules and settings for the system_ext partition.
 PRODUCT_PACKAGES += \
     build_flag_system_ext \
