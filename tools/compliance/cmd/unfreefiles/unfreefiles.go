@@ -101,13 +101,16 @@ type unfreeFile struct {
 }
 
 // fixup is a fixup of extract-utils as the installer reads it: the edit replace_needed with from and
-// to, add_needed with library, or set_soname with soname.
+// to, add_needed with library, set_soname with soname, or binary_regex_replace with pattern and
+// replacement.
 type fixup struct {
-	Edit    string `json:"edit"`
-	From    string `json:"from,omitempty"`
-	To      string `json:"to,omitempty"`
-	Library string `json:"library,omitempty"`
-	Soname  string `json:"soname,omitempty"`
+	Edit        string  `json:"edit"`
+	From        string  `json:"from,omitempty"`
+	To          string  `json:"to,omitempty"`
+	Library     string  `json:"library,omitempty"`
+	Soname      string  `json:"soname,omitempty"`
+	Pattern     string  `json:"pattern,omitempty"`
+	Replacement *string `json:"replacement,omitempty"`
 }
 
 // An installedFile is a file of the product: its path in the product directory and the path it is
@@ -389,8 +392,13 @@ func listedFixups(file *license_metadata_proto.PublicSourceFile) ([]fixup, error
 			fixups = append(fixups, fixup{Edit: "add_needed", Library: f.GetAddNeeded()})
 		case f.GetSetSoname() != "":
 			fixups = append(fixups, fixup{Edit: "set_soname", Soname: f.GetSetSoname()})
+		case f.GetBinaryRegexReplace() != nil:
+			// An empty replacement deletes each match, so it is written as well.
+			replacement := f.GetBinaryRegexReplace().GetReplacement()
+			fixups = append(fixups, fixup{Edit: "binary_regex_replace",
+				Pattern: f.GetBinaryRegexReplace().GetPattern(), Replacement: &replacement})
 		default:
-			return nil, fmt.Errorf("%s: a fixup of its public source names no library", file.GetFile())
+			return nil, fmt.Errorf("%s: a fixup of this file does not set any edit that unfree-files.json can contain", file.GetFile())
 		}
 	}
 	return fixups, nil
