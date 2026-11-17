@@ -42,8 +42,8 @@ const unfreeLicenseKind = "unfree"
 const systemPartition = "system"
 
 // unfreeFilesFormat is the version of the format of unfree-files.json. Format 2 adds image
-// archive sources and the delta files of our edits.
-const unfreeFilesFormat = 2
+// archive sources and the delta files of our edits, format 3 the fixups of extract-utils.
+const unfreeFilesFormat = 3
 
 // unfreeFiles is the content of unfree-files.json.
 type unfreeFiles struct {
@@ -93,9 +93,21 @@ type unfreeFile struct {
 	// SourceSize is the length of the file in the public source, when it is declared.
 	SourceSize *int64 `json:"source_size,omitempty"`
 	// Delta is the file in the source tree with our edits to the file of the public source, which
-	// turns the download into Tree.
-	Delta           string `json:"delta,omitempty"`
-	InstalledSha256 string `json:"installed_sha256"`
+	// turns the download with its fixups made into Tree.
+	Delta string `json:"delta,omitempty"`
+	// Fixups are the fixups of extract-utils, made in order on the download before Delta.
+	Fixups          []fixup `json:"fixups,omitempty"`
+	InstalledSha256 string  `json:"installed_sha256"`
+}
+
+// fixup is a fixup of extract-utils as the installer reads it: the edit replace_needed with from and
+// to, add_needed with library, or set_soname with soname.
+type fixup struct {
+	Edit    string `json:"edit"`
+	From    string `json:"from,omitempty"`
+	To      string `json:"to,omitempty"`
+	Library string `json:"library,omitempty"`
+	Soname  string `json:"soname,omitempty"`
 }
 
 // An installedFile is a file of the product: its path in the product directory and the path it is
@@ -297,6 +309,10 @@ func listUnfreeFile(installed installedFile, metadata *license_metadata_proto.Li
 	if err != nil {
 		return nil, err
 	}
+	fixups, err := listedFixups(found)
+	if err != nil {
+		return nil, err
+	}
 	partition, path := imageLocation(installed.name)
 	return &listedUnfreeFile{
 		file: unfreeFile{
@@ -308,6 +324,7 @@ func listUnfreeFile(installed installedFile, metadata *license_metadata_proto.Li
 			SourceSha256:    sourceSha256,
 			SourceSize:      found.Size,
 			Delta:           found.GetDelta(),
+			Fixups:          fixups,
 			InstalledSha256: installedSha256,
 		},
 		source: listedPublicSource(source),
@@ -359,6 +376,24 @@ func downloadSha256(source *license_metadata_proto.PublicSource, file *license_m
 	default:
 		return file.GetFileSha256(), nil
 	}
+}
+
+// listedFixups returns the fixups of file as unfree-files.json lists them.
+func listedFixups(file *license_metadata_proto.PublicSourceFile) ([]fixup, error) {
+	var fixups []fixup
+	for _, f := range file.GetFixups() {
+		switch {
+		case f.GetReplaceNeeded() != nil:
+			fixups = append(fixups, fixup{Edit: "replace_needed", From: f.GetReplaceNeeded().GetFrom(), To: f.GetReplaceNeeded().GetTo()})
+		case f.GetAddNeeded() != "":
+			fixups = append(fixups, fixup{Edit: "add_needed", Library: f.GetAddNeeded()})
+		case f.GetSetSoname() != "":
+			fixups = append(fixups, fixup{Edit: "set_soname", Soname: f.GetSetSoname()})
+		default:
+			return nil, fmt.Errorf("%s: a fixup of its public source names no library", file.GetFile())
+		}
+	}
+	return fixups, nil
 }
 
 func listedPublicSource(source *license_metadata_proto.PublicSource) publicSource {
