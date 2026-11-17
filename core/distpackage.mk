@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # The goal distpackage writes the dist package of the product, from which the installer page
-# builds the images that contain unfree files. It belongs in the signing run: web-installer dist
+# builds the images that contain unfree files. It belongs in the signing run: dist-package dist
 # reads the signed target files and the signed OTA package, reads the release name from
 # ro.custom.version in the product properties of the target files, and writes the package into the
 # folder named after the release, $(PRODUCT_OUT)/dist_package/<release name>/. The product
@@ -13,7 +13,7 @@
 # metadata, for an unfree file found in no public source and for a file of an archive declared
 # without a sha256. It writes unfree-files.json, which lists every unfree file with its public
 # source and, for a file we edit, the delta file in the source tree that turns the public copy into
-# our file. web-installer dist copies the delta files into the dist package and downloads nothing.
+# our file. dist-package dist copies the delta files into the dist package and downloads nothing.
 # A changed delta file changes the license metadata, so unfree-files.json is written again.
 #
 # main.mk includes this file for every product with an OTA package, after the license metadata of
@@ -49,18 +49,18 @@ $(DISTPACKAGE_UNFREE_FILES): $(distpackage_files) $(call corresponding-license-m
 
 # The name of the dist package folder is known only when the recipe runs, so the folder cannot be
 # an output of a rule. The output is dist_package_folder.txt, the path of the folder that
-# web-installer dist prints once the folder is complete. The signing run moves both to the signed
+# dist-package dist prints once the folder is complete. The signing run moves both to the signed
 # product out, since neither exists in the regular build.
 DISTPACKAGE_DIR := $(PRODUCT_OUT)/dist_package
 DISTPACKAGE_FOLDER_FILE := $(PRODUCT_OUT)/dist_package_folder.txt
 
-# The build environment names web-installer by its full path in WEB_INSTALLER. The build allows no
+# The build environment names dist-package by its full path in DIST_PACKAGE. The build allows no
 # program from PATH that is not part of the source tree.
 $(DISTPACKAGE_FOLDER_FILE): PRIVATE_TARGET_FILES := $(patsubst %.zip,%,$(BUILT_TARGET_FILES_PACKAGE))
-$(DISTPACKAGE_FOLDER_FILE): PRIVATE_WEB_INSTALLER := $(WEB_INSTALLER)
+$(DISTPACKAGE_FOLDER_FILE): PRIVATE_DIST_PACKAGE := $(DIST_PACKAGE)
 $(DISTPACKAGE_FOLDER_FILE): $(DISTPACKAGE_UNFREE_FILES) $(BUILT_TARGET_FILES_DIR) $(INTERNAL_OTA_PACKAGE_TARGET)
-	$(if $(PRIVATE_WEB_INSTALLER),,echo "distpackage: WEB_INSTALLER does not name web-installer" >&2 && exit 1)
-	$(PRIVATE_WEB_INSTALLER) dist \
+	$(if $(PRIVATE_DIST_PACKAGE),,echo "distpackage: DIST_PACKAGE does not name dist-package" >&2 && exit 1)
+	$(PRIVATE_DIST_PACKAGE) dist \
 	    --target-files $(PRIVATE_TARGET_FILES) \
 	    --ota-package $(INTERNAL_OTA_PACKAGE_TARGET) \
 	    --unfree-files $(DISTPACKAGE_UNFREE_FILES) \
