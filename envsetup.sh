@@ -532,6 +532,10 @@ function _lunch_store_leftovers()
     echo "$product $release $variant" > $dot_leftovers
 }
 
+# Names of functions that lunch calls after it selected a product, each with the product, the release and the variant.
+# A vendorsetup.sh appends the functions it defines. lunch fails when one of them fails.
+AFTER_LUNCH_FUNCTIONS=()
+
 function lunch()
 {
     if [[ $# -eq 1 && $1 = "--help" ]]; then
@@ -577,7 +581,12 @@ function lunch()
     # Validate the selection and set all the environment stuff
     _lunch_meat $product $release $variant || return
 
-    _lunch_store_leftovers $product $release $variant
+    _lunch_store_leftovers $product $release $variant || return
+
+    local after_lunch
+    for after_lunch in "${AFTER_LUNCH_FUNCTIONS[@]}"; do
+        "$after_lunch" "$product" "$release" "$variant" || return
+    done
 }
 
 function leftovers()
