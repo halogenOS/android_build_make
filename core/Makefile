@@ -2890,6 +2890,9 @@ $(RECOVERY_RESOURCE_ZIP): $(INSTALLED_RECOVERYIMAGE_TARGET) | $(ZIPTIME)
 	$(hide) mkdir -p $(dir $@)
 	$(hide) find $(TARGET_RECOVERY_ROOT_OUT)/res -type f | sort | zip -0qrjX $@ -@
 	$(remove-timestamps-from-package)
+
+$(call declare-1p-container,$(RECOVERY_RESOURCE_ZIP),)
+$(call declare-container-license-deps,$(RECOVERY_RESOURCE_ZIP),$(INSTALLED_RECOVERYIMAGE_TARGET),$(PRODUCT_OUT)/:/)
 endif
 
 
