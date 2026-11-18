@@ -575,7 +575,7 @@ function lunch()
     fi
 
     # Validate the selection and set all the environment stuff
-    _lunch_meat $product $release $variant
+    _lunch_meat $product $release $variant || return
 
     _lunch_store_leftovers $product $release $variant
 }
