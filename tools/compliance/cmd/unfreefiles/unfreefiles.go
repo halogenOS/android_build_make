@@ -101,8 +101,8 @@ type unfreeFile struct {
 }
 
 // fixup is a fixup of extract-utils as the installer reads it: the edit replace_needed with from and
-// to, add_needed with library, set_soname with soname, or binary_regex_replace with pattern and
-// replacement.
+// to, add_needed with library, set_soname with soname, binary_regex_replace or regex_replace with
+// pattern and replacement, or add_line_if_missing with line.
 type fixup struct {
 	Edit        string  `json:"edit"`
 	From        string  `json:"from,omitempty"`
@@ -111,6 +111,7 @@ type fixup struct {
 	Soname      string  `json:"soname,omitempty"`
 	Pattern     string  `json:"pattern,omitempty"`
 	Replacement *string `json:"replacement,omitempty"`
+	Line        string  `json:"line,omitempty"`
 }
 
 // An installedFile is a file of the product: its path in the product directory and the path it is
@@ -397,6 +398,12 @@ func listedFixups(file *license_metadata_proto.PublicSourceFile) ([]fixup, error
 			replacement := f.GetBinaryRegexReplace().GetReplacement()
 			fixups = append(fixups, fixup{Edit: "binary_regex_replace",
 				Pattern: f.GetBinaryRegexReplace().GetPattern(), Replacement: &replacement})
+		case f.GetRegexReplace() != nil:
+			replacement := f.GetRegexReplace().GetReplacement()
+			fixups = append(fixups, fixup{Edit: "regex_replace",
+				Pattern: f.GetRegexReplace().GetPattern(), Replacement: &replacement})
+		case f.GetAddLineIfMissing() != "":
+			fixups = append(fixups, fixup{Edit: "add_line_if_missing", Line: f.GetAddLineIfMissing()})
 		default:
 			return nil, fmt.Errorf("%s: a fixup of this file does not set any edit that unfree-files.json can contain", file.GetFile())
 		}
