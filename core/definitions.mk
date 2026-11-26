@@ -812,7 +812,9 @@ endef
 ## public_source_file of $(1) when one declares it, otherwise the
 ## public source that has $(1) at the path $(5) and the SHA-256 $(6),
 ## if one is declared. $(3) is the prefix of the variables that Soong
-## writes for the package or the copied file.
+## writes for the package or the copied file, and $(7) that prefix
+## where those variables hold a public source covering $(1), empty
+## where none does.
 ###########################################################
 define declare-installed-file-license-metadata
 $(strip \
@@ -820,7 +822,7 @@ $(strip \
     $(call declare-license-metadata,$(2),$($(3).LICENSE_KINDS),$($(3).LICENSE_CONDITIONS),$($(3).NOTICES),$($(3).LICENSE_PACKAGE_NAME),$(4)))) \
   $(if $(PUBLIC_SOURCE_FILE.$(1).PUBLIC_SOURCE), \
     $(call declare-installed-file-declared-public-source,$(1),$(2)), \
-    $(call declare-installed-file-public-source,$(1),$(2),$(3),$(5),$(6))) \
+    $(if $(7),$(call declare-installed-file-public-source,$(1),$(2),$(7),$(5),$(6)))) \
 )
 endef
 
@@ -858,15 +860,16 @@ endef
 ## its targets.
 ###########################################################
 define declare-copy-file-package-license-metadata
-$(call declare-installed-file-license-metadata,$(1),$(call append-path,$(PRODUCT_OUT),$(2)),COPIED_FILE.$(1),$(COPIED_FILE.$(1).PACKAGE_DIR),$(COPIED_FILE.$(1).PUBLIC_SOURCE_PATH),$(COPIED_FILE.$(1).PUBLIC_SOURCE_SHA256))
+$(call declare-installed-file-license-metadata,$(1),$(call append-path,$(PRODUCT_OUT),$(2)),COPIED_FILE.$(1),$(COPIED_FILE.$(1).PACKAGE_DIR),$(COPIED_FILE.$(1).PUBLIC_SOURCE_PATH),$(COPIED_FILE.$(1).PUBLIC_SOURCE_SHA256),COPIED_FILE.$(1))
 endef
 
 ###########################################################
 ## Declare the license metadata that the Android.bp files give the
 ## file $(1) of the source tree that a makefile installs as $(2),
 ## such as a radio file: the licenses of the closest package above
-## $(1) and the default public source of that package. Soong writes
-## the PACKAGE_FILES variables for the packages with a
+## $(1) and the default public source of that package, where its
+## default_public_source_dirs cover $(1). Soong writes the
+## PACKAGE_FILES variables for the packages with a
 ## default_public_source and the packages below them.
 ## build-license-metadata calls it once every makefile has declared
 ## its targets.
@@ -874,8 +877,17 @@ endef
 define declare-package-file-license-metadata
 $(strip \
   $(eval _package_dir := $(call closest-package-files-dir,$(patsubst %/,%,$(dir $(1))))) \
-  $(call declare-installed-file-license-metadata,$(1),$(2),PACKAGE_FILES.$(_package_dir),$(_package_dir),$(patsubst $(_package_dir)/%,%,$(1)),) \
+  $(eval _package_path := $(patsubst $(_package_dir)/%,%,$(1))) \
+  $(call declare-installed-file-license-metadata,$(1),$(2),PACKAGE_FILES.$(_package_dir),$(_package_dir),$(_package_path),,$(if $(call package-public-source-covers,$(_package_dir),$(_package_path)),PACKAGE_FILES.$(_package_dir))) \
 )
+endef
+
+# $(1): a directory in PACKAGE_FILES_DIRS
+# $(2): the path of a file inside the package in $(1)
+# Returns $(2) when the default_public_source_dirs of the package
+# cover it or the package sets none, empty otherwise.
+define package-public-source-covers
+$(if $(PACKAGE_FILES.$(1).PUBLIC_SOURCE_DIRS),$(filter $(addsuffix /%,$(PACKAGE_FILES.$(1).PUBLIC_SOURCE_DIRS)),$(2)),$(2))
 endef
 
 # $(1): a directory of the source tree
