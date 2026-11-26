@@ -60,6 +60,7 @@ function build_build_var_cache()
     # Grep out the variable names from the script.
     cached_vars=(`cat $T/build/envsetup.sh | tr '()' '  ' | $one_true_awk '{for(i=1;i<=NF;i++) if($i~/_get_build_var_cached/) print $(i+1)}' | grep -vE "^(print|COMMON_LUNCH_CHOICES)$" | sort -u | tr '\n' ' '`)
     cached_abs_vars=(`cat $T/build/envsetup.sh | tr '()' '  ' | $one_true_awk '{for(i=1;i<=NF;i++) if($i~/_get_abs_build_var_cached/) print $(i+1)}' | grep -vE "^(print|COMMON_LUNCH_CHOICES)$" | sort -u | tr '\n' ' '`)
+    cached_vars+=("${LUNCH_BUILD_VARS[@]}")
     # Call the build system to dump the "<val>=<value>" pairs as a shell script.
     build_dicts_script=`\builtin cd $T; build/soong/soong_ui.bash --dumpvars-mode \
                         --vars="${cached_vars[*]}" \
@@ -485,11 +486,15 @@ function _lunch_meat()
         fi
     fi
 
+    _run_after_lunch_functions $product $release $variant
+    local after_lunch_status=$?
+
     destroy_build_var_cache
 
     if [[ -n "${CHECK_MU_CONFIG:-}" ]]; then
       check_mu_config
     fi
+    return $after_lunch_status
 }
 
 function _lunch_usage()
@@ -532,9 +537,22 @@ function _lunch_store_leftovers()
     echo "$product $release $variant" > $dot_leftovers
 }
 
-# Names of functions that lunch calls after it selected a product, each with the product, the release and the variant.
-# A vendorsetup.sh appends the functions it defines. lunch fails when one of them fails.
+# Names of functions that lunch calls after it selected a product, each with the product, the release and the variant,
+# while the build variables that lunch read are cached. A vendorsetup.sh appends the functions it defines. lunch fails
+# when one of them fails.
 AFTER_LUNCH_FUNCTIONS=()
+
+# Names of build variables that the functions of AFTER_LUNCH_FUNCTIONS read from the cache of lunch. lunch reads them in
+# its one call to the build system, together with its own. A vendorsetup.sh appends the variables it reads.
+LUNCH_BUILD_VARS=()
+
+function _run_after_lunch_functions()
+{
+    local after_lunch
+    for after_lunch in "${AFTER_LUNCH_FUNCTIONS[@]}"; do
+        "$after_lunch" "$@" || return
+    done
+}
 
 function lunch()
 {
@@ -582,11 +600,6 @@ function lunch()
     _lunch_meat $product $release $variant || return
 
     _lunch_store_leftovers $product $release $variant || return
-
-    local after_lunch
-    for after_lunch in "${AFTER_LUNCH_FUNCTIONS[@]}"; do
-        "$after_lunch" "$product" "$release" "$variant" || return
-    done
 }
 
 function leftovers()
