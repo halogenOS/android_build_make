@@ -522,7 +522,7 @@ _product_var_list :=$= $(_product_single_value_vars) $(_product_list_vars)
 #  2. Records the inheritance in the .INHERITS_FROM variable
 #
 # (2) and the PRODUCTS variable can be used together to reconstruct the include hierarchy
-# See e.g. product-graph.mk for an example of this.
+# See e.g. all-makefiles-of-product below for an example of this.
 #
 define inherit-product
   $(eval _inherit_product_wildcard := $(wildcard $(1)))\
@@ -538,6 +538,21 @@ define inherit-product
     $(eval $(inherit_var) := $(sort $($(inherit_var)) $(np))) \
     $(call dump-inherit,$(current_mk),$(1)) \
     $(call dump-config-vals,$(current_mk),inherit))
+endef
+
+#
+# $(1): a product makefile
+#
+# Returns $(1) and every makefile that $(1) inherits, directly or through the makefiles it
+# inherits, sorted.
+#
+define all-makefiles-of-product
+$(call _add-inherited-product-makefiles,,$(1))
+endef
+
+# $(1): the makefiles of the previous step, $(2): those makefiles and the makefiles they inherit
+define _add-inherited-product-makefiles
+$(if $(filter-out $(1),$(2)),$(call _add-inherited-product-makefiles,$(2),$(sort $(2) $(foreach p,$(2),$(PRODUCTS.$(p).INHERITS_FROM)))),$(2))
 endef
 
 # Specifies a number of path prefixes, relative to PRODUCT_OUT, where the

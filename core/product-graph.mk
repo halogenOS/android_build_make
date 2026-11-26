@@ -14,22 +14,6 @@
 # limitations under the License.
 #
 
-# the sort also acts as a strip to remove the single space entries that creep in because of the evals
-define gather-all-makefiles-for-current-product
-$(eval _all_products_visited := )\
-$(sort $(call gather-all-makefiles-for-current-product-inner,$(INTERNAL_PRODUCT)))
-endef
-
-define gather-all-makefiles-for-current-product-inner
-	$(foreach p,$(1),\
-		$(if $(filter $(p),$(_all_products_visited)),, \
-			$(p) \
-			$(eval _all_products_visited += $(p)) \
-			$(call gather-all-makefiles-for-current-product-inner, $(PRODUCTS.$(strip $(p)).INHERITS_FROM))
-		) \
-	)
-endef
-
 node_color_target := orange
 node_color_common := beige
 node_color_vendor := lavenderblush
@@ -61,7 +45,7 @@ endef
 
 products_graph := $(OUT_DIR)/products.dot
 
-$(products_graph): PRIVATE_ALL_MAKEFILES_FOR_THIS_PRODUCT := $(call gather-all-makefiles-for-current-product)
+$(products_graph): PRIVATE_ALL_MAKEFILES_FOR_THIS_PRODUCT := $(PRODUCT_ALL_MAKEFILES)
 $(products_graph): PRIVATE_TOP_LEVEL_MAKEFILE := $(INTERNAL_PRODUCT)
 $(products_graph):
 	@echo Product graph DOT: $@ for $(PRIVATE_TOP_LEVEL_MAKEFILE)

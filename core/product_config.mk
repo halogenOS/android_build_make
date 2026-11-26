@@ -307,6 +307,12 @@ _removed_package_forms :=
 PRODUCT_MAKEFILE_PATH := $(current_product_makefile)
 $(KATI_visibility_prefix PRODUCT_MAKEFILE_PATH,build/make/core/product_config.mk build/make/core/dumpvar.mk)
 
+# The product makefile and every makefile it inherits, sorted. Tools that work on the trees of
+# the product read them from these makefiles.
+PRODUCT_ALL_MAKEFILES := $(call all-makefiles-of-product,$(current_product_makefile))
+.KATI_READONLY := PRODUCT_ALL_MAKEFILES
+$(KATI_visibility_prefix PRODUCT_ALL_MAKEFILES,build/make/core/product_config.mk build/make/core/dumpvar.mk build/make/core/product-graph.mk)
+
 current_product_makefile :=
 
 # AOSP and Google products currently share the same `apex_contributions` in next.
