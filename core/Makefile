@@ -7390,16 +7390,31 @@ INTERNAL_OTA_METADATA := $(PRODUCT_OUT)/ota_metadata
 
 $(call declare-0p-target,$(INTERNAL_OTA_METADATA))
 
+INTERNAL_OTA_PACKAGE_PREREQUISITES := $(BUILT_TARGET_FILES_DIR) $(OTA_FROM_TARGET_FILES) $(INTERNAL_OTATOOLS_FILES) $(SOONG_KEYS_DIR_VALUE_FILE)
 $(INTERNAL_OTA_PACKAGE_TARGET): KEY_CERT_PAIR := $(DEFAULT_KEY_CERT_PAIR)
 $(INTERNAL_OTA_PACKAGE_TARGET): .KATI_IMPLICIT_OUTPUTS := $(INTERNAL_OTA_METADATA)
-$(INTERNAL_OTA_PACKAGE_TARGET): $(BUILT_TARGET_FILES_DIR) $(OTA_FROM_TARGET_FILES) $(INTERNAL_OTATOOLS_FILES) $(SOONG_KEYS_DIR_VALUE_FILE)
+$(INTERNAL_OTA_PACKAGE_TARGET): $(INTERNAL_OTA_PACKAGE_PREREQUISITES)
 	@echo "Package OTA: $@"
 	@# Removing the earlier package keeps the content of a hard link to it
 	rm -f $@
 	$(call build-ota-package-target,$@,-k $(KEY_CERT_PAIR) --output_metadata_path $(INTERNAL_OTA_METADATA))
 
+INTERNAL_OTA_PACKAGE_LICENSE_DEPS := $(BUILT_TARGET_FILES_PACKAGE) $(OTA_FROM_TARGET_FILES) $(INTERNAL_OTATOOLS_FILES)
 $(call declare-1p-container,$(INTERNAL_OTA_PACKAGE_TARGET),)
-$(call declare-container-license-deps,$(INTERNAL_OTA_PACKAGE_TARGET),$(BUILT_TARGET_FILES_PACKAGE) $(OTA_FROM_TARGET_FILES) $(INTERNAL_OTATOOLS_FILES),$(PRODUCT_OUT)/:/)
+$(call declare-container-license-deps,$(INTERNAL_OTA_PACKAGE_TARGET),$(INTERNAL_OTA_PACKAGE_LICENSE_DEPS),$(PRODUCT_OUT)/:/)
+
+# The payload of this OTA package contains the bytes of the images as they are, so a phone streams
+# a release to update_engine without compressing anything.
+INTERNAL_OTA_UNCOMPRESSED_PACKAGE_TARGET := $(INTERNAL_OTA_PACKAGE_TARGET:.zip=-uncompressed.zip)
+$(INTERNAL_OTA_UNCOMPRESSED_PACKAGE_TARGET): KEY_CERT_PAIR := $(DEFAULT_KEY_CERT_PAIR)
+$(INTERNAL_OTA_UNCOMPRESSED_PACKAGE_TARGET): $(INTERNAL_OTA_PACKAGE_PREREQUISITES)
+	@echo "Package OTA with uncompressed payload: $@"
+	@# Removing the earlier package keeps the content of a hard link to it
+	rm -f $@
+	$(call build-ota-package-target,$@,-k $(KEY_CERT_PAIR) --disable_replace_compression)
+
+$(call declare-1p-container,$(INTERNAL_OTA_UNCOMPRESSED_PACKAGE_TARGET),)
+$(call declare-container-license-deps,$(INTERNAL_OTA_UNCOMPRESSED_PACKAGE_TARGET),$(INTERNAL_OTA_PACKAGE_LICENSE_DEPS),$(PRODUCT_OUT)/:/)
 
 .PHONY: otapackage
 otapackage: $(INTERNAL_OTA_PACKAGE_TARGET)

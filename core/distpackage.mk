@@ -3,10 +3,11 @@
 
 # The goal distpackage writes the dist package of the product, from which the installer page
 # builds the images that contain unfree files. It belongs in the signing run: dist-package dist
-# reads the signed target files and the signed OTA package, reads the release name from
-# ro.custom.version in the product properties of the target files, and writes the package into the
-# folder named after the release, $(PRODUCT_OUT)/dist_package/<release name>/. The product
-# properties contain the date of the release only in the signing run.
+# reads the signed target files, the signed OTA package and the OTA package signed with an
+# uncompressed payload, reads the release name from ro.custom.version in the product properties of
+# the target files, and writes the package into the folder named after the release,
+# $(PRODUCT_OUT)/dist_package/<release name>/. The product properties contain the date of the
+# release only in the signing run.
 #
 # A file is unfree when its license kinds contain unfree. compliance_unfreefiles checks the license
 # metadata of every installed file and every radio file, and fails for a file without license
@@ -58,11 +59,13 @@ DISTPACKAGE_FOLDER_FILE := $(PRODUCT_OUT)/dist_package_folder.txt
 # program from PATH that is not part of the source tree.
 $(DISTPACKAGE_FOLDER_FILE): PRIVATE_TARGET_FILES := $(patsubst %.zip,%,$(BUILT_TARGET_FILES_PACKAGE))
 $(DISTPACKAGE_FOLDER_FILE): PRIVATE_DIST_PACKAGE := $(DIST_PACKAGE)
-$(DISTPACKAGE_FOLDER_FILE): $(DISTPACKAGE_UNFREE_FILES) $(BUILT_TARGET_FILES_DIR) $(INTERNAL_OTA_PACKAGE_TARGET)
+$(DISTPACKAGE_FOLDER_FILE): $(DISTPACKAGE_UNFREE_FILES) $(BUILT_TARGET_FILES_DIR) $(INTERNAL_OTA_PACKAGE_TARGET) \
+    $(INTERNAL_OTA_UNCOMPRESSED_PACKAGE_TARGET)
 	$(if $(PRIVATE_DIST_PACKAGE),,echo "distpackage: DIST_PACKAGE does not name dist-package" >&2 && exit 1)
 	$(PRIVATE_DIST_PACKAGE) dist \
 	    --target-files $(PRIVATE_TARGET_FILES) \
 	    --ota-package $(INTERNAL_OTA_PACKAGE_TARGET) \
+	    --uncompressed-ota-package $(INTERNAL_OTA_UNCOMPRESSED_PACKAGE_TARGET) \
 	    --unfree-files $(DISTPACKAGE_UNFREE_FILES) \
 	    --device $(TARGET_DEVICE) \
 	    --output-parent $(DISTPACKAGE_DIR) > $@.tmp
