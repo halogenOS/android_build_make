@@ -307,6 +307,12 @@ ifeq ($(BOARD_USES_PVMFWIMAGE),true)
 INSTALLED_PVMFWIMAGE_TARGET := $(PRODUCT_OUT)/pvmfw.img
 endif
 
+ab_radio_partitions :=
+ifeq ($(AB_OTA_UPDATER),true)
+ab_radio_partitions := $(filter $(AB_OTA_PARTITIONS), \
+  $(patsubst %.img,%,$(filter %.img,$(notdir $(INSTALLED_RADIOIMAGE_TARGET)))))
+endif
+
 include $(BUILD_SYSTEM)/sysprop.mk
 
 # ----------------------------------------------------------------
@@ -6112,6 +6118,12 @@ ifneq (,$(strip $(BOARD_CUSTOMIMAGES_PARTITION_LIST)))
 	)
 endif
 	$(hide) echo "reboot fastboot" >> $@
+ifneq (,$(ab_radio_partitions))
+	$(hide) $(foreach partition,$(ab_radio_partitions), \
+	  echo "flash $(partition)" >> $@;)
+	$(hide) $(foreach partition,$(ab_radio_partitions), \
+	  echo "flash --slot-other $(partition)" >> $@;)
+endif
 	$(hide) echo "update-super" >> $@
 	$(hide) $(foreach partition,$(BOARD_SUPER_PARTITION_PARTITION_LIST), \
 	  echo "flash $(partition)" >> $@;)

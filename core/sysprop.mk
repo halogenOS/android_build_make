@@ -195,11 +195,15 @@ $(android_info_prop): $(INSTALLED_ANDROID_INFO_TXT_TARGET)
 
 _prop_files_ += $(android_info_prop)
 
+ab_radio_vendor_properties := $(if $(ab_radio_partitions),\
+    ro.vendor.build.ab_radio_partitions=$(subst $(space),$(comma),$(ab_radio_partitions)))
+
 ifdef property_overrides_split_enabled
 # Order matters here. When there are duplicates, the last one wins.
 # TODO(b/117892318): don't allow duplicates so that the ordering doesn't matter
 _prop_vars_ := \
     ADDITIONAL_VENDOR_PROPERTIES \
+    ab_radio_vendor_properties \
     PRODUCT_VENDOR_PROPERTIES
 
 # TODO(b/117892318): deprecate this
